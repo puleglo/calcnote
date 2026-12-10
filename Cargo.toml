@@ -1,0 +1,21 @@
+[package]
+name = "calcnote"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "calcnote"
+path = "src/main.rs"
+
+[[bin]]
+name = "calcnote-mcp"
+path = "src/bin/calcnote_mcp.rs"
+
+[dependencies]
+eframe = { version = "0.37.0", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
+flate2 = "1"
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "bmp"] }
+rfd = "0.15"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+zip = { version = "2", default-features = false, features = ["deflate"] }
