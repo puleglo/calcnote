@@ -198,7 +198,18 @@ fn read_image(path: &Path) -> Result<Value, String> {
     Ok(Value::Mat(Matrix::real(height as usize, width as usize, data, NODIM)))
 }
 
+pub(super) fn is_read(name: &str) -> bool {
+    matches!(name, "READCSV" | "READPRN" | "READFILE" | "READ_IMAGE" | "READEXCEL" | "READBMP" | "READRGB" | "READBIN")
+}
+
+pub(super) fn is_write(name: &str) -> bool {
+    matches!(name, "WRITECSV" | "WRITEPRN" | "APPENDPRN" | "WRITEBMP" | "WRITERGB" | "WRITEBIN")
+}
+
 pub(super) fn call(name: &str, args: &[Value], env: &Env) -> Result<Value, String> {
+    if env.file_writes_disabled && is_write(name) {
+        return Err(format!("{name} is disabled during automatic refresh. Recalculate explicitly to write files."));
+    }
     let [path, args @ ..] = args else {
         return Err(format!("{name} expects a file path"));
     };

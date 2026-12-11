@@ -258,6 +258,19 @@ impl Default for Sheet {
 }
 
 impl Sheet {
+    fn reads_external_data(&self) -> bool {
+        self.regions.iter().any(|region| match region.kind {
+            Kind::Math => region.disable_calc != Some(true) && math::contains_file_read(&region.text),
+            Kind::Plot => region.plot.as_ref().is_some_and(|plot| {
+                [&plot.x, &plot.xmin, &plot.xmax, &plot.y, &plot.ymin, &plot.ymax]
+                    .iter().any(|src| math::contains_file_read(src))
+                    || (plot.ys.contains("READ") && split_top(&plot.ys, ';').iter()
+                        .any(|src| math::contains_file_read(src)))
+            }),
+            Kind::Text | Kind::Image => false,
+        })
+    }
+
     /// Deterministic FNV-1a 64-bit hash of all fields that affect calculation results.
     pub fn content_hash(&self) -> u64 {
         let mut h: u64 = 0xcbf29ce484222325;
@@ -461,8 +474,11 @@ fn plot_is_finite(p: &PlotData) -> bool {
 
 impl SheetCache {
     /// Build a JSON-safe cache snapshot from a freshly calculated `Calc`.
-    /// Returns `None` if any cached float is non-finite (`NaN`/`Inf`), so JSON serialization never fails.
+    /// Skip sheets that can read external files and results that contain non-finite floats.
     pub fn from_calc(sheet: &Sheet, calc: &Calc) -> Option<Self> {
+        if sheet.reads_external_data() {
+            return None;
+        }
         let mut results = HashMap::with_capacity(calc.results.len());
         for (&id, res) in &calc.results {
             if let Some(s) = &res.shown && !shown_is_finite(s) {
@@ -492,7 +508,7 @@ impl SheetCache {
 
     /// Reconstruct `Calc` without re-evaluating math if the content hash matches.
     pub fn to_calc(&self, sheet: &Sheet) -> Option<Calc> {
-        if self.hash != sheet.content_hash() {
+        if self.hash != sheet.content_hash() || sheet.reads_external_data() {
             return None;
         }
         let mut results = HashMap::with_capacity(self.results.len());
@@ -926,9 +942,24 @@ pub fn calculate_in_dir(sheet: &Sheet, base_dir: Option<std::path::PathBuf>) -> 
 }
 
 pub fn calculate_to(sheet: &Sheet, base_dir: Option<std::path::PathBuf>, until: Option<u64>) -> Calc {
+    calculate_regions(sheet, base_dir, until, false)
+}
+
+/// Refresh a worksheet loaded from disk, without replaying file writes when refreshing external inputs.
+pub fn calculate_after_load(sheet: &Sheet, base_dir: Option<std::path::PathBuf>) -> Calc {
+    calculate_regions(sheet, base_dir, None, sheet.reads_external_data())
+}
+
+fn calculate_regions(
+    sheet: &Sheet,
+    base_dir: Option<std::path::PathBuf>,
+    until: Option<u64>,
+    file_writes_disabled: bool,
+) -> Calc {
     let start = std::time::Instant::now();
     let mut env = Env::standard();
     env.base_dir = base_dir;
+    env.file_writes_disabled = file_writes_disabled;
     let mut calc = Calc::default();
     let has_symbolic_regions = sheet.regions.iter().any(|r| r.kind == Kind::Math
         && (r.text.contains("->") || r.text.contains('→'))
@@ -1271,5 +1302,71 @@ mod tests {
         let mut modified = loaded;
         modified.get_mut(id_b).unwrap().text = "b := a * 7 =".into();
         assert!(modified.cache.as_ref().and_then(|c| c.to_calc(&modified)).is_none());
+    }
+
+    #[test]
+    fn saved_external_data_refreshes_without_replaying_file_writes() {
+        use std::fs;
+
+        let dir = std::env::temp_dir().join(format!("calcnote-external-data-cache-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let input = dir.join("data.csv");
+        let log = dir.join("log.prn");
+        let worksheet = dir.join("external-data.calc");
+        fs::write(&input, "1\n2\n").unwrap();
+        let mut sheet = Sheet::default();
+        sheet.add(Kind::Math, 0.0, 0.0, "read_total(file) := sum(READCSV(file))");
+        let read = sheet.add(Kind::Math, 0.0, 1.0, r#"read_total("data.csv") ="#);
+        let write = sheet.add(Kind::Math, 0.0, 2.0, r#"APPENDPRN("log.prn", [1]) ="#);
+        let total = |calc: &Calc| calc.results[&read].shown.as_ref().unwrap().value.scalar().unwrap();
+
+        let original = calculate_in_dir(&sheet, Some(dir.clone()));
+        assert_eq!(total(&original), 3.0);
+        assert!(original.results[&write].error.is_none());
+        assert!(SheetCache::from_calc(&sheet, &original).is_none());
+
+        // Simulate a snapshot written by a version that cached external reads.
+        let mut legacy = SheetCache::from_calc(&Sheet::default(), &original).unwrap();
+        legacy.hash = sheet.content_hash();
+        sheet.cache = Some(legacy);
+        crate::vault::save(&worksheet, &sheet).unwrap();
+
+        fs::write(&input, "4\n5\n").unwrap();
+        let reopened = crate::vault::load(&worksheet).unwrap();
+        assert!(reopened.cache.as_ref().unwrap().to_calc(&reopened).is_none());
+        let original_log = fs::read(&log).unwrap();
+        let refreshed = calculate_after_load(&reopened, Some(dir.clone()));
+        assert_eq!(total(&refreshed), 9.0);
+        assert!(refreshed.results[&write].error.as_deref().unwrap().contains("automatic refresh"));
+        assert_eq!(fs::read(&log).unwrap(), original_log);
+
+        let recalculated = calculate_in_dir(&reopened, Some(dir.clone()));
+        assert_eq!(total(&recalculated), 9.0);
+        assert!(recalculated.results[&write].error.is_none());
+        assert!(fs::read(&log).unwrap().len() > original_log.len());
+
+        for path in [input, log, worksheet] {
+            fs::remove_file(path).unwrap();
+        }
+        fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn cache_detection_distinguishes_file_reads_from_text() {
+        let mut sheet = Sheet::default();
+        sheet.add(Kind::Text, 0.0, 0.0, r#"READCSV("input.csv")"#);
+        let quoted = sheet.add(Kind::Math, 0.0, 1.0, "\"READPRN(\" =");
+        sheet.add(Kind::Math, 0.0, 2.0, "saved_READCSV(x) := x");
+        let disabled = sheet.add(Kind::Math, 0.0, 3.0, r#"READ_IMAGE("image.bmp") ="#);
+        sheet.get_mut(disabled).unwrap().disable_calc = Some(true);
+        let plot = sheet.add(Kind::Plot, 0.0, 4.0, "");
+        let calc = calculate(&sheet);
+        assert!(calc.results[&quoted].error.is_none());
+        let cache = SheetCache::from_calc(&sheet, &calc).unwrap();
+        assert!(cache.to_calc(&sheet).is_some());
+
+        sheet.get_mut(plot).unwrap().plot.as_mut().unwrap().ys =
+            r#"#broken; sum(READFILE("data.csv", "csv"))"#.into();
+        assert!(sheet.reads_external_data());
     }
 }
