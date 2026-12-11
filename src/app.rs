@@ -441,8 +441,9 @@ impl App {
 
     pub fn close_tab(&mut self, i: usize) {
         if i < self.docs.len() {
-            self.save_doc(i);
-            self.remove_tab(i);
+            if self.save_doc(i) {
+                self.remove_tab(i);
+            }
         }
     }
 
@@ -466,18 +467,20 @@ impl App {
         }
     }
 
-    fn save_doc(&mut self, i: usize) {
+    fn save_doc(&mut self, i: usize) -> bool {
         let is_import_only = self.docs[i]
             .rel
             .extension()
             .and_then(|e| e.to_str())
             .is_some_and(|ext| ext.eq_ignore_ascii_case("sm") || ext.eq_ignore_ascii_case("mcdx"));
         if is_import_only && !self.docs[i].needs_save {
-            return;
+            return true;
         }
         let path = self.vault.join(&self.docs[i].rel);
         if let Err(e) = vault::save(&path, &self.docs[i].sheet) {
             self.notify(format!("Couldn't save: {e}"));
+            self.docs[i].autosave_failed = true;
+            return false;
         }
         if is_import_only {
             let new_rel = self.docs[i].rel.with_extension(vault::EXT);
@@ -487,6 +490,8 @@ impl App {
         let saved_path = self.vault.join(&self.docs[i].rel);
         self.docs[i].disk_mtime = std::fs::metadata(&saved_path).and_then(|m| m.modified()).ok();
         self.docs[i].needs_save = false;
+        self.docs[i].autosave_failed = false;
+        true
     }
 
     pub fn vault_sources(&self, fallback: Option<&Path>) -> Vec<PathBuf> {
@@ -1194,6 +1199,9 @@ impl App {
                 fire.push(Some(Cmd::Undo));
             }
             if i.consume_shortcut(&sc(Modifiers::COMMAND, Key::S)) {
+                if let Some(doc) = self.doc() {
+                    doc.autosave_failed = false;
+                }
                 fire.push(Some(Cmd::Recalculate));
             }
         });
@@ -1212,7 +1220,12 @@ impl App {
 
     fn autosave(&mut self) {
         for i in 0..self.docs.len() {
-            if self.docs[i].needs_save && self.docs[i].editing.is_none() && self.docs[i].preview_editing.is_none() {
+            let doc = &self.docs[i];
+            if doc.needs_save
+                && !doc.autosave_failed
+                && doc.editing.is_none()
+                && doc.preview_editing.is_none()
+            {
                 self.save_doc(i);
             }
         }
@@ -1397,6 +1410,66 @@ mod tests {
     use super::*;
     use crate::editor::EditNode;
     use crate::model::Sheet;
+
+    #[test]
+    fn failed_save_keeps_import_dirty_and_tab_open_until_retry() {
+        let root = std::env::temp_dir().join(format!("calcnote-save-retry-{}", std::process::id()));
+        let folder = root.join("worksheets");
+        let rel = Path::new("worksheets/beam.sm");
+        let original = b"<worksheet><regions></regions></worksheet>";
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(root.join(rel), original).unwrap();
+        let ctx = egui::Context::default();
+        let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut app = App::new(&creation, root.clone(), None);
+        let original_mtime = app.docs[0].disk_mtime.unwrap();
+        app.docs[0].sheet.add(Kind::Math, 0.0, 0.0, "x := 5");
+        app.docs[0].changed();
+
+        let moved_folder = root.join("moved");
+        std::fs::rename(&folder, &moved_folder).unwrap();
+        std::fs::write(&folder, b"blocks creation of the parent directory").unwrap();
+        app.autosave();
+        assert!(app.toast.as_ref().unwrap().0.contains("Couldn't save"));
+        app.toast = None;
+        app.close_tab(0);
+        assert!(app.toast.as_ref().unwrap().0.contains("Couldn't save"));
+        assert_eq!(app.docs.len(), 1);
+        assert!(app.docs[0].needs_save);
+        assert_eq!(app.docs[0].rel, rel);
+        assert_eq!(app.docs[0].disk_mtime, Some(original_mtime));
+        assert_eq!(app.docs[0].sheet.regions[0].text, "x := 5");
+
+        std::fs::remove_file(&folder).unwrap();
+        std::fs::rename(&moved_folder, &folder).unwrap();
+        app.toast = None;
+        app.autosave();
+        let saved = root.join(rel.with_extension(vault::EXT));
+        assert!(app.docs[0].needs_save && app.toast.is_none() && !saved.exists());
+
+        let mut out = ctx.run_ui(egui::RawInput {
+            events: vec![egui::Event::Key {
+                key: Key::S,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::COMMAND,
+            }],
+            ..Default::default()
+        }, |ui| app.shortcuts(ui.ctx()));
+        out.textures_delta.clear();
+        app.autosave();
+        assert!(!app.docs[0].needs_save);
+        assert_eq!(app.docs[0].rel, rel.with_extension(vault::EXT));
+        assert_eq!(vault::load(&saved).unwrap().regions[0].text, "x := 5");
+        assert_eq!(std::fs::read(root.join(rel)).unwrap().as_slice(), original);
+        app.close_tab(0);
+        assert!(app.docs.is_empty());
+        std::fs::remove_file(saved).unwrap();
+        std::fs::remove_file(root.join(rel)).unwrap();
+        std::fs::remove_dir(folder).unwrap();
+        std::fs::remove_dir(root).unwrap();
+    }
 
     #[test]
     fn clipboard_shortcuts_route_to_sheet_or_vault() {

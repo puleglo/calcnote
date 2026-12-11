@@ -29,6 +29,7 @@ pub struct Doc {
     pub calc: Calc,
     pub needs_calc: bool,
     pub needs_save: bool,
+    pub autosave_failed: bool,
     pub undo: Vec<Vec<Region>>,
     pub redo: Vec<Vec<Region>>,
     pub crosshair: Pos2,
@@ -82,6 +83,7 @@ impl Doc {
             calc,
             needs_calc,
             needs_save: false,
+            autosave_failed: false,
             undo: vec![],
             redo: vec![],
             crosshair: pos2(40.0, cross_y),
@@ -121,6 +123,7 @@ impl Doc {
     pub fn changed(&mut self) {
         self.needs_calc = true;
         self.needs_save = true;
+        self.autosave_failed = false;
     }
 
     pub fn finish_editing(&mut self) {
