@@ -476,12 +476,13 @@ impl App {
             return;
         }
         let path = self.vault.join(&self.docs[i].rel);
-        if let Err(e) = vault::save(&path, &self.docs[i].sheet) {
+        let saved = vault::save_with_path(&path, &self.docs[i].sheet);
+        if let Err(e) = &saved {
             self.notify(format!("Couldn't save: {e}"));
         }
-        if is_import_only {
-            let new_rel = self.docs[i].rel.with_extension(vault::EXT);
-            self.docs[i].rel = new_rel;
+        if let Ok(target) = saved && target != path {
+            let name = target.file_name().expect("a saved worksheet has a file name");
+            self.docs[i].rel.set_file_name(name);
             self.refresh_files();
         }
         let saved_path = self.vault.join(&self.docs[i].rel);
@@ -1469,6 +1470,58 @@ mod tests {
         }
         std::fs::remove_dir(root.join(".trash")).unwrap();
         std::fs::remove_dir(root.join("folder")).unwrap();
+        std::fs::remove_dir(root).unwrap();
+    }
+
+    #[test]
+    fn autosave_keeps_both_import_formats_separate_from_existing_native_worksheet() {
+        use std::io::Write;
+
+        let root = std::env::temp_dir().join(format!("calcnote-import-autosave-{}", std::process::id()));
+        let folder = root.join("worksheets");
+        std::fs::create_dir_all(&folder).unwrap();
+        let native = folder.join("beam.calc");
+        let mut existing = Sheet::default();
+        existing.add(Kind::Math, 0.0, 0.0, "original := 1");
+        vault::save(&native, &existing).unwrap();
+        let original = std::fs::read(&native).unwrap();
+        let sm = Path::new("worksheets/beam.SM");
+        let xml = b"<worksheet><regions></regions></worksheet>";
+        std::fs::write(root.join(sm), xml).unwrap();
+        let mcdx = Path::new("worksheets/beam.mcdx");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(root.join(mcdx)).unwrap());
+        zip.start_file("mathcad/worksheet.xml", zip::write::SimpleFileOptions::default()).unwrap();
+        zip.write_all(xml).unwrap();
+        drop(zip.finish().unwrap());
+        let original_mcdx = std::fs::read(root.join(mcdx)).unwrap();
+
+        let creation = eframe::CreationContext::_new_kittest(egui::Context::default());
+        let mut app = App::new(&creation, root.clone(), None);
+        for (source, target) in [(sm, "worksheets/beam 1.calc"), (mcdx, "worksheets/beam 2.calc")] {
+            app.open(source);
+            let doc = app.doc().unwrap();
+            let id = doc.sheet.add(Kind::Math, 0.0, 0.0, "imported := 2");
+            doc.changed();
+            app.autosave();
+            let doc = app.doc().unwrap();
+            assert_eq!(doc.rel, Path::new(target));
+            assert!(!doc.needs_save);
+            assert_eq!(doc.disk_mtime, std::fs::metadata(root.join(target)).unwrap().modified().ok());
+            assert_eq!(vault::load(&root.join(target)).unwrap().regions[0].text, "imported := 2");
+
+            doc.sheet.get_mut(id).unwrap().text = "imported := 3".into();
+            doc.changed();
+            app.autosave();
+            assert_eq!(app.doc().unwrap().rel, Path::new(target));
+            assert_eq!(vault::load(&root.join(target)).unwrap().regions[0].text, "imported := 3");
+        }
+        assert_eq!(std::fs::read(native).unwrap(), original);
+        assert_eq!(std::fs::read(root.join(sm)).unwrap().as_slice(), xml);
+        assert_eq!(std::fs::read(root.join(mcdx)).unwrap(), original_mcdx);
+        for name in ["beam.calc", "beam 1.calc", "beam 2.calc", "beam.SM", "beam.mcdx"] {
+            std::fs::remove_file(folder.join(name)).unwrap();
+        }
+        std::fs::remove_dir(folder).unwrap();
         std::fs::remove_dir(root).unwrap();
     }
 
