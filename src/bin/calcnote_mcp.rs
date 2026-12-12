@@ -599,7 +599,7 @@ fn dispatch_tool(vault_dir: &Path, name: &str, args: &Value) -> Result<Value, St
                     next_y = y + if kind == Kind::Plot { 280.0 } else { 42.0 };
                 }
             }
-            vault::save(&path, &sheet)?;
+            let path = vault::save_with_path(&path, &sheet)?;
             let mut res = calc_summary_json(&sheet, Some(&path), true, false);
             res["path"] = json!(path.to_string_lossy());
             Ok(res)
@@ -631,7 +631,7 @@ fn dispatch_tool(vault_dir: &Path, name: &str, args: &Value) -> Result<Value, St
                     r.plot = Some(spec);
                 }
             }
-            vault::save(&path, &sheet)?;
+            let path = vault::save_with_path(&path, &sheet)?;
             let calc = model::calculate_in_dir(&sheet, path.parent().map(Path::to_path_buf));
             let r = sheet.get(id).unwrap();
             let rr = calc.results.get(&id);
@@ -673,7 +673,7 @@ fn dispatch_tool(vault_dir: &Path, name: &str, args: &Value) -> Result<Value, St
                     apply_plot_patch(spec, patch);
                 }
             }
-            vault::save(&path, &sheet)?;
+            let path = vault::save_with_path(&path, &sheet)?;
             let calc = model::calculate_in_dir(&sheet, path.parent().map(Path::to_path_buf));
             let r = sheet.get(id).unwrap();
             let rr = calc.results.get(&id);
@@ -698,7 +698,7 @@ fn dispatch_tool(vault_dir: &Path, name: &str, args: &Value) -> Result<Value, St
             if sheet.regions.len() == before {
                 return Err(format!("region id {id} not found"));
             }
-            vault::save(&path, &sheet)?;
+            let path = vault::save_with_path(&path, &sheet)?;
             Ok(json!({
                 "path": path.to_string_lossy(),
                 "deleted_id": id,
@@ -743,12 +743,11 @@ fn dispatch_tool(vault_dir: &Path, name: &str, args: &Value) -> Result<Value, St
             let src = PathBuf::from(src_raw);
             let sheet = vault::load(&src)?;
             let dst = if let Some(d) = args.get("dest_path").and_then(Value::as_str) {
-                resolve_sheet_path(vault_dir, d)
+                vault::save_with_path(&resolve_sheet_path(vault_dir, d), &sheet)?
             } else {
-                let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("Imported");
-                vault_dir.join(format!("{stem}.{}", vault::EXT))
+                let stem = src.file_stem().unwrap_or_else(|| std::ffi::OsStr::new("Imported"));
+                vault::save_new_native(vault_dir, stem, &sheet)?
             };
-            vault::save(&dst, &sheet)?;
             let mut res = calc_summary_json(&sheet, Some(&dst), false, false);
             res["source_path"] = json!(src.to_string_lossy());
             res["saved_path"] = json!(dst.to_string_lossy());
@@ -776,6 +775,36 @@ fn dispatch_tool(vault_dir: &Path, name: &str, args: &Value) -> Result<Value, St
             }))
         }
         other => Err(format!("Unknown tool: {other}")),
+    }
+}
+
+#[cfg(test)]
+mod worksheet_save_tests {
+    use super::*;
+
+    #[test]
+    fn import_and_worksheet_edit_return_the_native_path_they_saved() {
+        let root = std::env::temp_dir().join(format!("calcnote-mcp-import-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let source = root.join("beam.sm");
+        std::fs::write(&source, b"<worksheet><regions></regions></worksheet>").unwrap();
+        let native = root.join("beam.calc");
+        vault::save(&native, &Sheet::default()).unwrap();
+        let original = std::fs::read(&native).unwrap();
+
+        let import = dispatch_tool(&root, "import_file", &json!({"source_path": source})).unwrap();
+        let imported = root.join("beam 1.calc");
+        assert_eq!(import["saved_path"], json!(imported));
+        assert!(imported.is_file());
+        let edit = dispatch_tool(&root, "add_region", &json!({"path": "beam.sm", "kind": "math", "text": "x := 5"})).unwrap();
+        let edited = root.join("beam 2.calc");
+        assert_eq!(edit["path"], json!(edited));
+        assert_eq!(vault::load(&edited).unwrap().regions[0].text, "x := 5");
+        assert_eq!(std::fs::read(&native).unwrap(), original);
+        for path in [source, native, imported, edited] {
+            std::fs::remove_file(path).unwrap();
+        }
+        std::fs::remove_dir(root).unwrap();
     }
 }
 

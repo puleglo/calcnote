@@ -1,6 +1,8 @@
 //! The vault: a plain folder of worksheet files, plus the sample worksheets for a new vault.
 
 use crate::model::{Kind, PlotSpec, Sheet};
+use std::ffi::OsStr;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 pub const EXT: &str = "calc";
@@ -89,21 +91,47 @@ pub fn load(path: &Path) -> Result<Sheet, String> {
 }
 
 pub fn save(path: &Path, sheet: &Sheet) -> Result<(), String> {
+    save_with_path(path, sheet).map(|_| ())
+}
+
+/// Save the worksheet and return the actual path written, which can differ for imports.
+pub fn save_with_path(path: &Path, sheet: &Sheet) -> Result<PathBuf, String> {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-    let target = if ext.eq_ignore_ascii_case("sm") || ext.eq_ignore_ascii_case("mcdx") {
-        path.with_extension(EXT)
-    } else {
-        path.to_path_buf()
-    };
-    if let Some(dir) = target.parent() {
+    if ext.eq_ignore_ascii_case("sm") || ext.eq_ignore_ascii_case("mcdx") {
+        let folder = path.parent().unwrap_or_else(|| Path::new(""));
+        let stem = path.file_stem().expect("a worksheet with an extension has a file stem");
+        return save_new_native(folder, stem, sheet);
+    }
+    if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
-    let s = if target.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("xmcd")) {
+    let s = if ext.eq_ignore_ascii_case("xmcd") {
         crate::xmcd::export_xmcd(sheet)
     } else {
         serde_json::to_string_pretty(sheet).map_err(|e| e.to_string())?
     };
-    std::fs::write(&target, s).map_err(|e| e.to_string())
+    std::fs::write(path, s).map_err(|e| e.to_string())?;
+    Ok(path.to_path_buf())
+}
+
+/// Create a new native worksheet without overwriting any existing path.
+pub fn save_new_native(folder: &Path, stem: &OsStr, sheet: &Sheet) -> Result<PathBuf, String> {
+    let s = serde_json::to_string_pretty(sheet).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+    worksheet_paths(folder, stem)
+        .find_map(|target| match std::fs::File::create_new(&target) {
+            Ok(mut file) => {
+                let result = file.write_all(s.as_bytes());
+                drop(file);
+                if result.is_err() {
+                    let _ = std::fs::remove_file(&target);
+                }
+                Some(result.map(|()| target).map_err(|e| e.to_string()))
+            }
+            Err(e) if e.kind() == ErrorKind::AlreadyExists || target.symlink_metadata().is_ok() => None,
+            Err(e) => Some(Err(e.to_string())),
+        })
+        .expect("worksheet names are available until a file can be created or another error occurs")
 }
 
 pub fn write_export(path: &Path, data: &[u8]) -> Result<(), String> {
@@ -119,15 +147,19 @@ pub fn title_of(rel: &Path) -> String {
 
 /// A path for a new file that doesn't exist yet.
 pub fn unique_path(vault: &Path, folder: &Path, stem: &str) -> PathBuf {
-    let mut k = 0;
-    loop {
-        let name = if k == 0 { format!("{stem}.{EXT}") } else { format!("{stem} {k}.{EXT}") };
-        let rel = folder.join(name);
-        if !vault.join(&rel).exists() {
-            return rel;
+    worksheet_paths(folder, OsStr::new(stem)).find(|rel| !vault.join(rel).exists()).unwrap()
+}
+
+fn worksheet_paths(folder: &Path, stem: &OsStr) -> impl Iterator<Item = PathBuf> {
+    (0..).map(move |k| {
+        let mut name = stem.to_os_string();
+        if k == 0 {
+            name.push(format!(".{EXT}"));
+        } else {
+            name.push(format!(" {k}.{EXT}"));
         }
-        k += 1;
-    }
+        folder.join(name)
+    })
 }
 
 fn sheet(items: &[(Kind, f32, f32, &str)]) -> Sheet {
