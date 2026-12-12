@@ -248,6 +248,9 @@ impl App {
                             self.refresh_files();
                         }
                     }
+                    if icon_button(ui, &th, "🗄", "Open another vault…", self.vault_dialog).clicked() {
+                        self.run(Cmd::SwitchVault, &ctx);
+                    }
                 });
             });
 
@@ -321,6 +324,9 @@ impl App {
         }
         if self.export_dialog {
             self.export_dialog_ui(&ctx, &th);
+        }
+        if self.vault_dialog {
+            self.vault_dialog_ui(&ctx, &th);
         }
         self.vault_delete_dialog(&ctx);
     }
@@ -396,7 +402,8 @@ impl App {
         }
         let active = self.docs.get(self.active).map(|d| d.rel.as_path());
         let cut = self.vault_clipboard.as_ref().and_then(|(mode, paths)| (*mode == VaultClipMode::Cut).then_some(paths));
-        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        let scroll_h = (ui.available_height() - 36.0).max(80.0);
+        egui::ScrollArea::vertical().max_height(scroll_h).auto_shrink([false, false]).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 1.0;
             let mut shown = HashSet::new();
             for f in &self.files {
@@ -474,6 +481,36 @@ impl App {
             vault::seed(&self.vault);
             self.refresh_files();
         }
+        // Obsidian-style vault switcher button pinned at the bottom of the file sidebar.
+        ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
+            let w = ui.available_width().max(60.0);
+            let (rect, resp) = ui.allocate_exact_size(vec2(w, 28.0), Sense::click());
+            let fill = if resp.hovered() || self.vault_dialog { th.hover } else { Color32::TRANSPARENT };
+            ui.painter().rect_filled(rect, 5.0, fill);
+            ui.painter().rect_stroke(rect, 5.0, Stroke::new(1.0, th.border), egui::StrokeKind::Inside);
+            let name = vault::vault_name(&self.vault);
+            ui.painter().text(
+                pos2(rect.left() + 8.0, rect.center().y),
+                Align2::LEFT_CENTER,
+                &name,
+                FontId::proportional(13.0),
+                th.text,
+            );
+            ui.painter().text(
+                pos2(rect.right() - 8.0, rect.center().y),
+                Align2::RIGHT_CENTER,
+                "⇅",
+                FontId::proportional(13.0),
+                th.muted,
+            );
+            if resp
+                .on_hover_text(format!("Open another vault…\n{}", self.vault.display()))
+                .clicked()
+            {
+                self.vault_dialog = true;
+            }
+            ui.add_space(2.0);
+        });
         if !self.dragging_files.is_empty() {
             if let Some(p) = pointer {
                 let label = if self.dragging_files.len() == 1 {
@@ -1371,6 +1408,192 @@ impl App {
             }
             Some(false) => self.export_dialog = false,
             None => {}
+        }
+    }
+
+    fn vault_dialog_ui(&mut self, ctx: &egui::Context, th: &Theme) {
+        let mut switch_to: Option<(PathBuf, bool)> = None;
+        let mut remove_path: Option<PathBuf> = None;
+        let mut pick_open_folder = false;
+        let mut pick_create_parent = false;
+        let mut close = false;
+
+        let modal = egui::Modal::new(Id::unique("vault_switcher_dialog"))
+            .frame(Frame::new().fill(th.side).stroke(Stroke::new(1.0, th.border)).corner_radius(10.0).inner_margin(16.0))
+            .show(ctx, |ui| {
+                ui.set_width(600.0);
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Manage vaults").strong().size(16.0).color(th.text));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if small_icon(ui, th, "✕", "Close").clicked() {
+                            close = true;
+                        }
+                    });
+                });
+                ui.add_space(8.0);
+                ui.separator();
+                ui.add_space(8.0);
+
+                ui.columns(2, |cols| {
+                    // Left column: recent vaults (Obsidian-style).
+                    let ui = &mut cols[0];
+                    ui.label(RichText::new("Your vaults").strong().size(13.0).color(th.muted));
+                    ui.add_space(6.0);
+                    egui::ScrollArea::vertical().max_height(280.0).show(ui, |ui| {
+                        let recent = self.vault_registry.recent.clone();
+                        for path in recent {
+                            let is_active = vault::same_vault_path(&self.vault, &path);
+                            let exists = path.is_dir();
+                            let w = ui.available_width().max(120.0);
+                            let (rect, resp) = ui.allocate_exact_size(vec2(w, 44.0), Sense::click());
+                            let bg = if is_active {
+                                th.accent_soft
+                            } else if resp.hovered() {
+                                th.hover
+                            } else {
+                                Color32::TRANSPARENT
+                            };
+                            ui.painter().rect_filled(rect, 6.0, bg);
+                            if is_active {
+                                ui.painter().rect_stroke(rect, 6.0, Stroke::new(1.0, th.accent), egui::StrokeKind::Inside);
+                            }
+                            let name = vault::vault_name(&path);
+                            let title = if is_active { format!("● {name}") } else { name };
+                            ui.painter().text(
+                                pos2(rect.left() + 10.0, rect.top() + 14.0),
+                                Align2::LEFT_CENTER,
+                                title,
+                                FontId::proportional(13.5),
+                                if exists { th.text } else { th.muted },
+                            );
+                            let sub = if exists {
+                                path.display().to_string()
+                            } else {
+                                format!("{} (missing)", path.display())
+                            };
+                            ui.painter().text(
+                                pos2(rect.left() + 10.0, rect.top() + 31.0),
+                                Align2::LEFT_CENTER,
+                                sub,
+                                FontId::proportional(11.0),
+                                th.muted,
+                            );
+
+                            // Hover remove button for non-active vaults.
+                            let mut removed_here = false;
+                            if !is_active {
+                                let del_rect = Rect::from_min_size(pos2(rect.right() - 24.0, rect.top() + 10.0), vec2(18.0, 22.0));
+                                let del_resp = ui.interact(del_rect, ui.make_persistent_id(("rm_vault", &path)), Sense::click());
+                                if resp.hovered() || del_resp.hovered() {
+                                    ui.painter().text(
+                                        del_rect.center(),
+                                        Align2::CENTER_CENTER,
+                                        "✕",
+                                        FontId::proportional(12.0),
+                                        if del_resp.hovered() { th.error } else { th.muted },
+                                    );
+                                }
+                                if del_resp.on_hover_text("Remove from list (files are kept)").clicked() {
+                                    remove_path = Some(path.clone());
+                                    removed_here = true;
+                                }
+                            }
+                            if !removed_here && resp.clicked() {
+                                switch_to = Some((path, false));
+                            }
+                            ui.add_space(3.0);
+                        }
+                    });
+
+                    // Right column: Open existing folder / Create new vault.
+                    let ui = &mut cols[1];
+                    Frame::new()
+                        .fill(th.page)
+                        .stroke(Stroke::new(1.0, th.border))
+                        .corner_radius(8.0)
+                        .inner_margin(10.0)
+                        .show(ui, |ui| {
+                            ui.label(RichText::new("Open folder as vault").strong().size(13.5).color(th.text));
+                            ui.label(RichText::new("Choose any existing folder with .calc, .xmcd, .mcdx or .sm files.").size(11.5).color(th.muted));
+                            ui.add_space(6.0);
+                            if ui.button("Open…").clicked() {
+                                pick_open_folder = true;
+                            }
+                        });
+
+                    ui.add_space(10.0);
+
+                    Frame::new()
+                        .fill(th.page)
+                        .stroke(Stroke::new(1.0, th.border))
+                        .corner_radius(8.0)
+                        .inner_margin(10.0)
+                        .show(ui, |ui| {
+                            ui.label(RichText::new("Create new vault").strong().size(13.5).color(th.text));
+                            ui.add_space(4.0);
+                            ui.label(RichText::new("Vault name").size(11.5).color(th.muted));
+                            ui.add(
+                                TextEdit::singleline(&mut self.new_vault_name)
+                                    .hint_text("My Engineering Vault")
+                                    .desired_width(f32::INFINITY),
+                            );
+                            ui.add_space(6.0);
+                            ui.label(RichText::new("Location").size(11.5).color(th.muted));
+                            ui.horizontal(|ui| {
+                                let loc = self.new_vault_parent.display().to_string();
+                                ui.add(
+                                    egui::Label::new(RichText::new(loc).size(11.5).color(th.text))
+                                        .truncate(),
+                                );
+                                if ui.button("Browse…").clicked() {
+                                    pick_create_parent = true;
+                                }
+                            });
+                            ui.add_space(4.0);
+                            ui.checkbox(&mut self.new_vault_seed, "Add sample worksheets");
+                            ui.add_space(6.0);
+                            let trimmed = self.new_vault_name.trim().to_string();
+                            let can_create = !trimmed.is_empty()
+                                && !trimmed.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|']);
+                            if ui.add_enabled(can_create, egui::Button::new("Create")).clicked() {
+                                let target = self.new_vault_parent.join(&trimmed);
+                                switch_to = Some((target, self.new_vault_seed));
+                                self.new_vault_name.clear();
+                            }
+                        });
+                });
+
+                if ui.input(|i| i.key_pressed(Key::Escape)) {
+                    close = true;
+                }
+            });
+
+        if modal.should_close() || close {
+            self.vault_dialog = false;
+        }
+        if let Some(p) = remove_path {
+            self.remove_recent_vault(&p);
+        }
+        if pick_open_folder {
+            if let Some(folder) = rfd::FileDialog::new()
+                .set_title("Open folder as CalcNote vault")
+                .set_directory(&self.new_vault_parent)
+                .pick_folder()
+            {
+                switch_to = Some((folder, false));
+            }
+        }
+        if pick_create_parent {
+            if let Some(folder) = rfd::FileDialog::new()
+                .set_title("Choose location for new vault")
+                .set_directory(&self.new_vault_parent)
+                .pick_folder()
+            {
+                self.new_vault_parent = folder;
+            }
+        }
+        if let Some((target, seed)) = switch_to {
+            self.switch_vault(target, seed);
         }
     }
 }

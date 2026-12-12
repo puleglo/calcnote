@@ -1,15 +1,146 @@
 //! The vault: a plain folder of worksheet files, plus the sample worksheets for a new vault.
 
 use crate::model::{Kind, PlotSpec, Sheet};
+use serde::{Deserialize, Serialize};
 use std::ffi::OsStr;
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 pub const EXT: &str = "calc";
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VaultRegistry {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active: Option<PathBuf>,
+    #[serde(default)]
+    pub recent: Vec<PathBuf>,
+}
+
+pub fn config_path() -> PathBuf {
+    #[cfg(target_os = "windows")]
+    if let Ok(appdata) = std::env::var("APPDATA") {
+        if !appdata.is_empty() {
+            return PathBuf::from(appdata).join("Calcnote").join("vaults.json");
+        }
+    }
+    #[cfg(target_os = "macos")]
+    if let Ok(home) = std::env::var("HOME") {
+        if !home.is_empty() {
+            return PathBuf::from(home).join("Library/Application Support/Calcnote/vaults.json");
+        }
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME") {
+        if !xdg.is_empty() {
+            return PathBuf::from(xdg).join("calcnote").join("vaults.json");
+        }
+    }
+    let home = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).unwrap_or_else(|_| ".".into());
+    PathBuf::from(home).join(".config").join("calcnote").join("vaults.json")
+}
+
+pub fn vault_name(path: &Path) -> String {
+    path.file_name()
+        .map(|s| s.to_string_lossy().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| path.display().to_string())
+}
+
+pub fn same_vault_path(a: &Path, b: &Path) -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        let norm = |p: &Path| p.to_string_lossy().replace('/', "\\").trim_end_matches('\\').to_lowercase();
+        norm(a) == norm(b)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        a == b
+    }
+}
+
+pub fn load_registry_at(path: &Path) -> VaultRegistry {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+pub fn save_registry_at(path: &Path, reg: &VaultRegistry) -> Result<(), String> {
+    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let json = serde_json::to_string_pretty(reg).map_err(|e| e.to_string())?;
+    std::fs::write(path, json).map_err(|e| e.to_string())
+}
+
+pub fn load_registry() -> VaultRegistry {
+    load_registry_at(&config_path())
+}
+
+pub fn register_vault_in(reg: &mut VaultRegistry, vault: &Path) {
+    if vault.as_os_str().is_empty() {
+        return;
+    }
+    let pb = vault.to_path_buf();
+    reg.recent.retain(|p| !same_vault_path(p, &pb));
+    reg.recent.insert(0, pb.clone());
+    reg.recent.truncate(20);
+    reg.active = Some(pb);
+}
+
+pub fn register_vault_at(cfg: &Path, vault: &Path) -> VaultRegistry {
+    let mut reg = load_registry_at(cfg);
+    register_vault_in(&mut reg, vault);
+    let _ = save_registry_at(cfg, &reg);
+    reg
+}
+
+pub fn register_vault(vault: &Path) -> VaultRegistry {
+    register_vault_at(&config_path(), vault)
+}
+
+pub fn remove_from_registry_in(reg: &mut VaultRegistry, vault: &Path) {
+    reg.recent.retain(|p| !same_vault_path(p, vault));
+    if reg.active.as_ref().is_some_and(|a| same_vault_path(a, vault)) {
+        reg.active = reg.recent.first().cloned();
+    }
+}
+
+pub fn remove_from_registry_at(cfg: &Path, vault: &Path) -> VaultRegistry {
+    let mut reg = load_registry_at(cfg);
+    remove_from_registry_in(&mut reg, vault);
+    let _ = save_registry_at(cfg, &reg);
+    reg
+}
+
+pub fn remove_from_registry(vault: &Path) -> VaultRegistry {
+    remove_from_registry_at(&config_path(), vault)
+}
+
+/// Choose the initial vault on startup: CLI `--vault`, then `CALCNOTE_VAULT`, then last active vault, else default.
+pub fn initial_vault(cli_arg: Option<PathBuf>) -> PathBuf {
+    if let Some(v) = cli_arg {
+        return v;
+    }
+    if let Ok(v) = std::env::var("CALCNOTE_VAULT") {
+        if !v.is_empty() {
+            return PathBuf::from(v);
+        }
+    }
+    let reg = load_registry();
+    if let Some(active) = reg.active {
+        if active.is_dir() {
+            return active;
+        }
+    }
+    default_vault()
+}
+
 pub fn default_vault() -> PathBuf {
     if let Ok(v) = std::env::var("CALCNOTE_VAULT") {
-        return PathBuf::from(v);
+        if !v.is_empty() {
+            return PathBuf::from(v);
+        }
     }
     let home = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).unwrap_or_else(|_| ".".into());
     PathBuf::from(home).join("Calcnote Vault")
@@ -43,6 +174,35 @@ fn unique_copy_path_avoids_existing_names() {
     std::fs::remove_file(vault.join(copy)).unwrap();
     std::fs::remove_dir(vault.join("folder")).unwrap();
     std::fs::remove_dir(vault).unwrap();
+}
+
+#[cfg(test)]
+#[test]
+fn vault_registry_roundtrip_dedup_and_remove() {
+    let dir = std::env::temp_dir().join(format!("calcnote-reg-test-{}", std::process::id()));
+    let cfg = dir.join("vaults.json");
+    let v1 = dir.join("Vault One");
+    let v2 = dir.join("Vault Two");
+
+    let r1 = register_vault_at(&cfg, &v1);
+    assert_eq!(r1.active.as_deref(), Some(v1.as_path()));
+    assert_eq!(r1.recent, vec![v1.clone()]);
+
+    let r2 = register_vault_at(&cfg, &v2);
+    assert_eq!(r2.active.as_deref(), Some(v2.as_path()));
+    assert_eq!(r2.recent, vec![v2.clone(), v1.clone()]);
+
+    // Re-registering v1 moves it back to the top without duplicating.
+    let r3 = register_vault_at(&cfg, &v1);
+    assert_eq!(r3.active.as_deref(), Some(v1.as_path()));
+    assert_eq!(r3.recent, vec![v1.clone(), v2.clone()]);
+
+    let r4 = remove_from_registry_at(&cfg, &v2);
+    assert_eq!(r4.recent, vec![v1.clone()]);
+    assert_eq!(load_registry_at(&cfg), r4);
+
+    let _ = std::fs::remove_file(&cfg);
+    let _ = std::fs::remove_dir(&dir);
 }
 
 /// Every worksheet in the vault, as paths relative to it, folders first.

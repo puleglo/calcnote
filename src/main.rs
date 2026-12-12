@@ -47,8 +47,11 @@ fn main() -> eframe::Result {
         }
         v
     } else {
-        let v = vault_arg.unwrap_or_else(vault::default_vault);
-        vault::seed(&v);
+        let v = vault::initial_vault(vault_arg);
+        if !v.exists() || vault::same_vault_path(&v, &vault::default_vault()) {
+            vault::seed(&v);
+        }
+        let _ = vault::register_vault(&v);
         v
     };
 

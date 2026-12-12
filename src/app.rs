@@ -87,6 +87,7 @@ pub enum Cmd {
     ShowOutline,
     RenameSheet,
     DeleteSheet,
+    SwitchVault,
 }
 
 pub const COMMANDS: &[(&str, &str, Cmd)] = &[
@@ -133,6 +134,7 @@ pub const COMMANDS: &[(&str, &str, Cmd)] = &[
     ("Show outline", "", Cmd::ShowOutline),
     ("Rename worksheet", "", Cmd::RenameSheet),
     ("Delete worksheet", "", Cmd::DeleteSheet),
+    ("Open another vault…", "", Cmd::SwitchVault),
 ];
 
 pub struct App {
@@ -176,6 +178,11 @@ pub struct App {
     pub vault_target_dir: PathBuf,
     pub vault_confirm_delete: Option<Vec<PathBuf>>,
     pub vault_panel_rect: Option<egui::Rect>,
+    pub vault_registry: vault::VaultRegistry,
+    pub vault_dialog: bool,
+    pub new_vault_name: String,
+    pub new_vault_parent: PathBuf,
+    pub new_vault_seed: bool,
     pub dragging_files: Vec<PathBuf>,
     pub collapsed: HashSet<PathBuf>,
     pub pending_insert: Option<String>,
@@ -232,6 +239,22 @@ impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, vault: PathBuf, shot: Option<PathBuf>) -> App {
         install_fonts(&cc.egui_ctx);
         let files = vault::list(&vault);
+        let mut vault_registry = if cfg!(test) || shot.is_some() {
+            vault::VaultRegistry::default()
+        } else {
+            vault::load_registry()
+        };
+        vault::register_vault_in(&mut vault_registry, &vault);
+        let new_vault_parent = vault
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| {
+                vault::default_vault()
+                    .parent()
+                    .map(Path::to_path_buf)
+                    .unwrap_or_else(|| PathBuf::from("."))
+            });
         let mut app = App {
             vault,
             files,
@@ -271,6 +294,11 @@ impl App {
             vault_target_dir: PathBuf::new(),
             vault_confirm_delete: None,
             vault_panel_rect: None,
+            vault_registry,
+            vault_dialog: false,
+            new_vault_name: String::new(),
+            new_vault_parent,
+            new_vault_seed: true,
             dragging_files: Vec::new(),
             collapsed: HashSet::new(),
             pending_insert: None,
@@ -299,6 +327,72 @@ impl App {
     pub fn refresh_files(&mut self) {
         self.files = vault::list(&self.vault);
         self.vault_selected.retain(|p| self.files.contains(p));
+    }
+
+    pub fn switch_vault(&mut self, new_vault: PathBuf, seed_samples: bool) -> bool {
+        if new_vault.as_os_str().is_empty() {
+            return false;
+        }
+        if vault::same_vault_path(&self.vault, &new_vault) {
+            self.vault_dialog = false;
+            return true;
+        }
+        // Save any unsaved worksheets before switching so no edits are lost.
+        for i in 0..self.docs.len() {
+            if self.docs[i].needs_save && !self.save_doc(i) {
+                return false;
+            }
+        }
+        if let Err(e) = std::fs::create_dir_all(&new_vault) {
+            self.notify(format!("Couldn't open vault: {e}"));
+            return false;
+        }
+        if seed_samples {
+            vault::seed(&new_vault);
+        }
+        self.vault = new_vault.clone();
+        if cfg!(test) || self.shot.is_some() {
+            vault::register_vault_in(&mut self.vault_registry, &self.vault);
+        } else {
+            self.vault_registry = vault::register_vault(&self.vault);
+        }
+        if let Some(parent) = self.vault.parent().filter(|p| !p.as_os_str().is_empty()) {
+            self.new_vault_parent = parent.to_path_buf();
+        }
+        self.docs.clear();
+        self.active = 0;
+        self.split_panes.clear();
+        self.active_pane = 0;
+        self.vault_selected.clear();
+        self.vault_anchor = None;
+        self.vault_clipboard = None;
+        self.vault_target_dir = PathBuf::new();
+        self.vault_confirm_delete = None;
+        self.dragging_files.clear();
+        self.collapsed.clear();
+        self.rename = None;
+        self.search.clear();
+        self.vault_dialog = false;
+        self.files = vault::list(&self.vault);
+        let start = PathBuf::from(format!("Getting started.{}", vault::EXT));
+        if self.files.contains(&start) {
+            self.open(&start);
+        } else if let Some(f) = self.files.first().cloned() {
+            self.open(&f);
+        }
+        self.notify(format!("Switched to vault “{}”", vault::vault_name(&self.vault)));
+        true
+    }
+
+    pub fn remove_recent_vault(&mut self, path: &Path) {
+        if vault::same_vault_path(&self.vault, path) {
+            return;
+        }
+        if cfg!(test) || self.shot.is_some() {
+            vault::remove_from_registry_in(&mut self.vault_registry, path);
+        } else {
+            self.vault_registry = vault::remove_from_registry(path);
+        }
     }
 
     pub fn activate_doc(&mut self, idx: usize) {
@@ -1048,6 +1142,9 @@ impl App {
                     self.vault_confirm_delete = Some(vec![rel]);
                 }
             }
+            Cmd::SwitchVault => {
+                self.vault_dialog = true;
+            }
         }
     }
 
@@ -1139,6 +1236,7 @@ impl App {
     pub fn modal_open(&self) -> bool {
         self.cmd_open || self.rename.is_some() || self.matrix_dialog.is_some()
             || self.func_dialog || self.export_dialog || self.vault_confirm_delete.is_some()
+            || self.vault_dialog
     }
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
@@ -1768,6 +1866,43 @@ mod tests {
         assert_eq!((region.x, region.y), (100.0, 120.0));
         assert_eq!(editor.to_source(), "cspline(▪, vy)");
         assert_eq!(editor.selected_node(), Some(&EditNode::Placeholder));
+    }
+
+    #[test]
+    fn switch_vault_saves_dirty_doc_and_loads_target_vault() {
+        let root = std::env::temp_dir().join(format!("calcnote-vault-switch-{}", std::process::id()));
+        let v1 = root.join("VaultA");
+        let v2 = root.join("VaultB");
+        std::fs::create_dir_all(&v1).unwrap();
+        std::fs::create_dir_all(&v2).unwrap();
+        let mut s1 = Sheet::default();
+        s1.add(Kind::Math, 20.0, 20.0, "a := 1");
+        vault::save(&v1.join("alpha.calc"), &s1).unwrap();
+        let mut s2 = Sheet::default();
+        s2.add(Kind::Math, 20.0, 20.0, "b := 42");
+        vault::save(&v2.join("beta.calc"), &s2).unwrap();
+
+        let creation = eframe::CreationContext::_new_kittest(egui::Context::default());
+        let mut app = App::new(&creation, v1.clone(), None);
+        assert_eq!(app.files, vec![PathBuf::from("alpha.calc")]);
+        app.docs[0].sheet.regions[0].text = "a := 99".into();
+        app.docs[0].changed();
+
+        assert!(app.switch_vault(v2.clone(), false));
+        assert_eq!(app.vault, v2);
+        assert_eq!(app.files, vec![PathBuf::from("beta.calc")]);
+        assert_eq!(app.docs.len(), 1);
+        assert_eq!(app.docs[0].rel, PathBuf::from("beta.calc"));
+        // Dirty edits in VaultA were saved before switching.
+        assert_eq!(vault::load(&v1.join("alpha.calc")).unwrap().regions[0].text, "a := 99");
+        // Both vaults are tracked in recent list with active VaultB first.
+        assert_eq!(app.vault_registry.recent.len(), 2);
+        assert_eq!(app.vault_registry.recent[0], v2);
+
+        app.remove_recent_vault(&v1);
+        assert_eq!(app.vault_registry.recent, vec![v2.clone()]);
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
 
