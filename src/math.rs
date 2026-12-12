@@ -592,6 +592,14 @@ fn tokenize(src: &str) -> Result<Vec<Tok>, String> {
     Ok(out)
 }
 
+pub(crate) fn contains_file_read(src: &str) -> bool {
+    src.contains("READ") && tokenize(src).is_ok_and(|tokens| {
+        tokens.windows(2).any(|pair| {
+            matches!(pair, [Tok::Ident(name), Tok::Op("(")] if data_io::is_read(name))
+        })
+    })
+}
+
 // ---------------------------------------------------------------- syntax
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1181,6 +1189,7 @@ pub struct Env {
     pub funcs: HashMap<String, Rc<UserFunc>>,
     pub solve_constraints: Option<Vec<Expr>>,
     pub base_dir: Option<PathBuf>,
+    pub(crate) file_writes_disabled: bool,
     pub trace_log: Rc<std::cell::RefCell<Vec<(String, String)>>>,
 }
 
@@ -2826,8 +2835,7 @@ fn call(name: &str, args: &[Expr], env: &Env) -> Result<Value, String> {
     match name {
         "IsString" | "strlen" | "concat" | "substr" | "search" | "num2str" | "str2num"
         | "str2vec" | "vec2str" | "format" | "error" => return strings::call(name, &vals),
-        "READCSV" | "WRITECSV" | "READPRN" | "WRITEPRN" | "APPENDPRN" | "READFILE" | "READ_IMAGE"
-        | "READEXCEL" | "READBMP" | "WRITEBMP" | "READRGB" | "WRITERGB" | "READBIN" | "WRITEBIN" => {
+        name if data_io::is_read(name) || data_io::is_write(name) => {
             return data_io::call(name, &vals, env);
         }
         "trace" | "pause" => {

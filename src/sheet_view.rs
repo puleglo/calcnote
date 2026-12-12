@@ -28,6 +28,7 @@ pub struct Doc {
     pub sheet: Sheet,
     pub calc: Calc,
     pub needs_calc: bool,
+    recalc_after_load: bool,
     pub needs_save: bool,
     pub undo: Vec<Vec<Region>>,
     pub redo: Vec<Vec<Region>>,
@@ -81,6 +82,7 @@ impl Doc {
             sheet,
             calc,
             needs_calc,
+            recalc_after_load: needs_calc,
             needs_save: false,
             undo: vec![],
             redo: vec![],
@@ -152,7 +154,11 @@ impl Doc {
         }
     }
     pub fn recalc(&mut self) {
-        self.calc = model::calculate_in_dir(&self.sheet, self.base_dir.clone());
+        self.calc = if std::mem::take(&mut self.recalc_after_load) {
+            model::calculate_after_load(&self.sheet, self.base_dir.clone())
+        } else {
+            model::calculate_in_dir(&self.sheet, self.base_dir.clone())
+        };
         let had_matching_cache = self
             .sheet
             .cache
@@ -169,6 +175,17 @@ impl Doc {
         self.needs_calc = false;
         self.calc_rev = self.calc_rev.wrapping_add(1);
         self.preview_textures.clear();
+    }
+
+    pub fn request_recalc(&mut self) {
+        self.recalc_after_load = false;
+        self.needs_calc = true;
+    }
+
+    pub fn reload_sheet(&mut self, sheet: Sheet) {
+        self.sheet = sheet;
+        self.recalc_after_load = true;
+        self.needs_calc = true;
     }
 
     pub fn cut_selected(&mut self) -> Vec<Region> {

@@ -989,7 +989,7 @@ impl App {
             }
             Cmd::Recalculate => {
                 if let Some(d) = self.doc() {
-                    d.needs_calc = true;
+                    d.request_recalc();
                 }
             }
             Cmd::SeparateRegions => {
@@ -1247,8 +1247,7 @@ impl App {
                 continue;
             }
             if let Ok(sheet) = vault::load(&full) {
-                d.sheet = sheet;
-                d.needs_calc = true;
+                d.reload_sheet(sheet);
                 d.disk_mtime = Some(mtime);
                 d.textures.clear();
                 ctx.request_repaint();
