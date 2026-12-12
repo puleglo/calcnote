@@ -278,6 +278,10 @@ impl App {
             .frame(Frame::new().fill(th.side).inner_margin(Margin::symmetric(12, 4)).stroke(Stroke::new(1.0, th.border)))
             .show(ui, |ui| {
                 let upd_snapshot = self.update_state.lock().map(|g| g.clone()).unwrap_or_default();
+                if matches!(upd_snapshot, crate::updater::UpdateState::Available(_)) && !self.update_prompted {
+                    self.update_prompted = true;
+                    self.update_dialog = true;
+                }
                 ui.horizontal(|ui| {
                     match &upd_snapshot {
                         crate::updater::UpdateState::Available(info) => {
