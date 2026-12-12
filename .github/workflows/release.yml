@@ -174,25 +174,8 @@ jobs:
         run: |
           TAG="${{ inputs.tag }}"
           if [ -z "$TAG" ]; then TAG="${{ github.ref_name }}"; fi
-          NOTES=$(cat <<'EOF'
-          ## CalcNote v0.1.1
-
-          ### What's changed
-          - Support parametric 3D surfaces and 3D scatter plots (`X(u,v); Y(u,v); Z(u,v)`)
-          - Negative integer matrix powers (`A^-2`, `A^-3`, ...) evaluated via matrix inverse (#1)
-          - Automatic refresh of file-backed worksheets (`READCSV`/`READPRN`/...) on open without replaying file writes (#2)
-          - Closing an unmodified `.xmcd` tab preserves the original file byte-for-byte (#3)
-          - Keep tabs open and preserve edits when saving fails (#4)
-          - Collision-free native `.calc` naming when saving edited `.sm`/`.mcdx` imports (#5)
-          - Faster region traversal and hashing without repeated linear ID lookups (#6)
-
-          ### Binaries
-          Each archive contains `calcnote` (GUI) and `calcnote-mcp` (MCP server).
-          Verify downloads with `SHA256SUMS.txt`.
-          EOF
-          )
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release-assets/* --clobber
           else
-            gh release create "$TAG" release-assets/* --title "CalcNote $TAG" --notes "$NOTES"
+            gh release create "$TAG" release-assets/* --title "CalcNote $TAG" --generate-notes
           fi
