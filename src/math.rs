@@ -1524,10 +1524,10 @@ fn pow(a: &Value, b: &Value) -> Result<Value, String> {
             if e.re == -1.0 {
                 return Ok(Value::Mat(invert(m)?));
             }
-            if e.re.fract() == 0.0 && e.re >= 0.0 {
+            if e.re.fract() == 0.0 {
                 let mut result = Value::Mat(Matrix::real(m.rows, m.cols, identity_data(m.rows), NODIM));
-                let mut base = a.clone();
-                let mut power = e.re as usize;
+                let mut base = if e.re < 0.0 { Value::Mat(invert(m)?) } else { a.clone() };
+                let mut power = e.re.abs() as usize;
                 while power > 0 {
                     if power % 2 == 1 {
                         result = mul(&result, &base)?;
@@ -5463,6 +5463,26 @@ mod tests {
     fn assert_eval_error(src: &str, message: &str) {
         let error = eval(&parse_expr(src).unwrap(), &Env::standard()).unwrap_err();
         assert!(error.contains(message), "{src}: {error}");
+    }
+
+    #[test]
+    fn negative_integer_matrix_powers_use_the_inverse() {
+        let Value::Mat(diagonal) = run(&["[2, 0; 0, 3]^-2"]) else {
+            panic!("expected a matrix");
+        };
+        assert_eq!((diagonal.rows, diagonal.cols), (2, 2));
+        for (&actual, expected) in diagonal.data.iter().zip([0.25, 0.0, 0.0, 1.0 / 9.0]) {
+            assert_close(actual, expected);
+        }
+
+        let Value::Mat(upper) = run(&["[1 m, 2 m; 0 m, 1 m]^-3"]) else {
+            panic!("expected a matrix");
+        };
+        assert_eq!(upper.data, [1.0, -6.0, 0.0, 1.0]);
+        assert_eq!(upper.dims, dims_scale(&run(&["1 m"]).dims(), -3.0));
+        assert_eval_error("[1, 2; 2, 4]^-2", "singular");
+        assert_close(run(&["2^-2"]).scalar().unwrap(), 0.25);
+        assert_column(&["(1..2)^-2"], &[1.0, 0.25]);
     }
 
     #[test]
