@@ -11,11 +11,13 @@ mod plot;
 mod render;
 mod sheet_view;
 mod theme;
+mod updater;
 mod word_preview;
 
 use std::path::PathBuf;
 
 fn main() -> eframe::Result {
+    updater::cleanup_old_binary();
     let args: Vec<String> = std::env::args().collect();
     let mut shot: Option<PathBuf> = None;
     let mut vault_arg: Option<PathBuf> = None;

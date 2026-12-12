@@ -277,23 +277,54 @@ impl App {
             .resizable(false)
             .frame(Frame::new().fill(th.side).inner_margin(Margin::symmetric(12, 4)).stroke(Stroke::new(1.0, th.border)))
             .show(ui, |ui| {
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let small = |s: String| RichText::new(s).size(12.0).color(th.muted);
-                    if let Some(d) = self.docs.get(self.active) {
-                        ui.label(small(format!("{} decimals", d.sheet.decimals)));
-                        ui.label(small(format!("calculated in {:.1} ms", d.calc.millis)));
-                        ui.label(small(format!("{} definitions", d.calc.vars.len())));
-                        ui.label(small(format!("{} regions", d.sheet.regions.len())));
-                        let errs = d.error_count();
-                        if errs > 0 {
-                            ui.label(RichText::new(format!("● {errs} error{}", if errs == 1 { "" } else { "s" })).size(12.0).color(th.error));
-                        } else {
-                            ui.label(RichText::new("● all good").size(12.0).color(Color32::from_rgb(0x44, 0xb3, 0x7a)));
+                let upd_snapshot = self.update_state.lock().map(|g| g.clone()).unwrap_or_default();
+                ui.horizontal(|ui| {
+                    match &upd_snapshot {
+                        crate::updater::UpdateState::Available(info) => {
+                            if ui
+                                .add(egui::Button::new(RichText::new(format!("⬆ Update {}", info.tag)).size(11.5).color(th.accent)).frame(false))
+                                .on_hover_text("A new CalcNote version is available on GitHub")
+                                .clicked()
+                            {
+                                self.update_dialog = true;
+                            }
                         }
+                        crate::updater::UpdateState::Downloading(info) => {
+                            if ui
+                                .add(egui::Button::new(RichText::new(format!("⬇ Downloading {}…", info.tag)).size(11.5).color(th.accent)).frame(false))
+                                .clicked()
+                            {
+                                self.update_dialog = true;
+                            }
+                        }
+                        crate::updater::UpdateState::Downloaded { info, .. } => {
+                            if ui
+                                .add(egui::Button::new(RichText::new(format!("✓ Update {} ready", info.tag)).size(11.5).color(Color32::from_rgb(0x44, 0xb3, 0x7a))).frame(false))
+                                .clicked()
+                            {
+                                self.update_dialog = true;
+                            }
+                        }
+                        _ => {}
                     }
-                    if let Some((msg, _)) = &self.toast {
-                        ui.label(RichText::new(msg).size(12.0).color(th.accent));
-                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let small = |s: String| RichText::new(s).size(12.0).color(th.muted);
+                        if let Some(d) = self.docs.get(self.active) {
+                            ui.label(small(format!("{} decimals", d.sheet.decimals)));
+                            ui.label(small(format!("calculated in {:.1} ms", d.calc.millis)));
+                            ui.label(small(format!("{} definitions", d.calc.vars.len())));
+                            ui.label(small(format!("{} regions", d.sheet.regions.len())));
+                            let errs = d.error_count();
+                            if errs > 0 {
+                                ui.label(RichText::new(format!("● {errs} error{}", if errs == 1 { "" } else { "s" })).size(12.0).color(th.error));
+                            } else {
+                                ui.label(RichText::new("● all good").size(12.0).color(Color32::from_rgb(0x44, 0xb3, 0x7a)));
+                            }
+                        }
+                        if let Some((msg, _)) = &self.toast {
+                            ui.label(RichText::new(msg).size(12.0).color(th.accent));
+                        }
+                    });
                 });
             });
 
@@ -327,6 +358,9 @@ impl App {
         }
         if self.vault_dialog {
             self.vault_dialog_ui(&ctx, &th);
+        }
+        if self.update_dialog {
+            self.update_dialog_ui(&ctx, &th);
         }
         self.vault_delete_dialog(&ctx);
     }
@@ -1599,5 +1633,160 @@ impl App {
         if let Some((target, seed)) = switch_to {
             self.switch_vault(target, seed);
         }
+    }
+
+    fn update_dialog_ui(&mut self, ctx: &egui::Context, th: &Theme) {
+        use crate::updater::{self, UpdateState};
+        let state = self.update_state.lock().map(|g| g.clone()).unwrap_or_default();
+        let mut close = false;
+        let mut start_download: Option<updater::ReleaseInfo> = None;
+        let mut recheck = false;
+        let mut open_url: Option<String> = None;
+        let mut install_dir: Option<PathBuf> = None;
+
+        let modal = egui::Modal::new(Id::unique("update_dialog"))
+            .frame(Frame::new().fill(th.side).stroke(Stroke::new(1.0, th.border)).corner_radius(10.0).inner_margin(16.0))
+            .show(ctx, |ui| {
+                ui.set_width(460.0);
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("CalcNote Updates").strong().size(16.0).color(th.text));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if small_icon(ui, th, "✕", "Close").clicked() {
+                            close = true;
+                        }
+                    });
+                });
+                ui.label(RichText::new(format!("Current version: v{}", updater::CURRENT_VERSION)).size(12.0).color(th.muted));
+                ui.add_space(8.0);
+                ui.separator();
+                ui.add_space(8.0);
+
+                match &state {
+                    UpdateState::Idle | UpdateState::Checking => {
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            ui.label(RichText::new("Checking GitHub releases…").color(th.text));
+                        });
+                    }
+                    UpdateState::UpToDate(tag) => {
+                        ui.label(RichText::new(format!("✓ You are up to date (latest: {tag}).")).color(Color32::from_rgb(0x44, 0xb3, 0x7a)));
+                        ui.add_space(10.0);
+                        ui.horizontal(|ui| {
+                            if ui.button("Check again").clicked() {
+                                recheck = true;
+                            }
+                            if ui.button("Open GitHub Releases").clicked() {
+                                open_url = Some(format!("https://github.com/{}/releases", updater::REPO));
+                            }
+                            if ui.button("Close").clicked() {
+                                close = true;
+                            }
+                        });
+                    }
+                    UpdateState::Available(info) => {
+                        ui.label(RichText::new(format!("New version {} is available!", info.tag)).strong().size(14.0).color(th.accent));
+                        if let Some(name) = &info.asset_name {
+                            let sz = info.asset_size.map(|b| format!(" ({})", updater::format_size(b))).unwrap_or_default();
+                            ui.label(RichText::new(format!("Package: {name}{sz}")).size(12.0).color(th.muted));
+                        }
+                        if !info.body.trim().is_empty() {
+                            ui.add_space(6.0);
+                            Frame::new().fill(th.page).stroke(Stroke::new(1.0, th.border)).corner_radius(6.0).inner_margin(8.0).show(ui, |ui| {
+                                egui::ScrollArea::vertical().max_height(180.0).show(ui, |ui| {
+                                    ui.label(RichText::new(&info.body).size(12.0).color(th.text));
+                                });
+                            });
+                        }
+                        ui.add_space(10.0);
+                        ui.horizontal(|ui| {
+                            if info.download_url.is_some() && ui.button("Download from GitHub").clicked() {
+                                start_download = Some(info.clone());
+                            }
+                            if ui.button("Open on GitHub").clicked() {
+                                open_url = Some(info.html_url.clone());
+                            }
+                            if ui.button("Later").clicked() {
+                                close = true;
+                            }
+                        });
+                    }
+                    UpdateState::Downloading(info) => {
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            let name = info.asset_name.as_deref().unwrap_or(&info.tag);
+                            ui.label(RichText::new(format!("Downloading {name}…")).color(th.text));
+                        });
+                    }
+                    UpdateState::Downloaded { info, archive_path, extracted_dir } => {
+                        ui.label(RichText::new(format!("✓ Downloaded {}!", info.tag)).strong().color(Color32::from_rgb(0x44, 0xb3, 0x7a)));
+                        ui.label(RichText::new(format!("Saved to: {}", archive_path.display())).size(11.5).color(th.muted));
+                        ui.add_space(10.0);
+                        ui.horizontal(|ui| {
+                            #[cfg(target_os = "windows")]
+                            if let Some(dir) = extracted_dir {
+                                if ui.button("Install & Restart").clicked() {
+                                    install_dir = Some(dir.clone());
+                                }
+                            }
+                            let _ = extracted_dir;
+                            if let Some(parent) = archive_path.parent() {
+                                if ui.button("Open folder").clicked() {
+                                    open_url = Some(parent.to_string_lossy().to_string());
+                                }
+                            }
+                            if ui.button("Close").clicked() {
+                                close = true;
+                            }
+                        });
+                    }
+                    UpdateState::Error(err) => {
+                        ui.label(RichText::new(format!("Update check failed: {err}")).color(th.error));
+                        ui.add_space(10.0);
+                        ui.horizontal(|ui| {
+                            if ui.button("Retry").clicked() {
+                                recheck = true;
+                            }
+                            if ui.button("Open GitHub Releases").clicked() {
+                                open_url = Some(format!("https://github.com/{}/releases", updater::REPO));
+                            }
+                            if ui.button("Close").clicked() {
+                                close = true;
+                            }
+                        });
+                    }
+                }
+
+                if ui.input(|i| i.key_pressed(Key::Escape)) {
+                    close = true;
+                }
+            });
+
+        if modal.should_close() || close {
+            self.update_dialog = false;
+        }
+        if recheck {
+            updater::spawn_check(self.update_state.clone(), ctx.clone());
+        }
+        if let Some(info) = start_download {
+            updater::spawn_download(info, self.update_state.clone(), ctx.clone());
+        }
+        if let Some(target) = open_url {
+            updater::open_external(&target);
+        }
+        #[cfg(target_os = "windows")]
+        if let Some(dir) = install_dir {
+            // Save dirty docs before restarting.
+            for i in 0..self.docs.len() {
+                if self.docs[i].needs_save {
+                    self.save_doc(i);
+                }
+            }
+            match updater::install_and_restart_windows(&dir) {
+                Ok(()) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+                Err(e) => self.notify(format!("Update install failed: {e}")),
+            }
+        }
+        #[cfg(not(target_os = "windows"))]
+        let _ = install_dir;
     }
 }

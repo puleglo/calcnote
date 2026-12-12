@@ -88,6 +88,7 @@ pub enum Cmd {
     RenameSheet,
     DeleteSheet,
     SwitchVault,
+    CheckUpdates,
 }
 
 pub const COMMANDS: &[(&str, &str, Cmd)] = &[
@@ -135,6 +136,7 @@ pub const COMMANDS: &[(&str, &str, Cmd)] = &[
     ("Rename worksheet", "", Cmd::RenameSheet),
     ("Delete worksheet", "", Cmd::DeleteSheet),
     ("Open another vault…", "", Cmd::SwitchVault),
+    ("Check for updates…", "", Cmd::CheckUpdates),
 ];
 
 pub struct App {
@@ -183,6 +185,8 @@ pub struct App {
     pub new_vault_name: String,
     pub new_vault_parent: PathBuf,
     pub new_vault_seed: bool,
+    pub update_state: Arc<Mutex<crate::updater::UpdateState>>,
+    pub update_dialog: bool,
     pub dragging_files: Vec<PathBuf>,
     pub collapsed: HashSet<PathBuf>,
     pub pending_insert: Option<String>,
@@ -255,6 +259,10 @@ impl App {
                     .map(Path::to_path_buf)
                     .unwrap_or_else(|| PathBuf::from("."))
             });
+        let update_state = Arc::new(Mutex::new(crate::updater::UpdateState::Idle));
+        if !cfg!(test) && shot.is_none() {
+            crate::updater::spawn_check(update_state.clone(), cc.egui_ctx.clone());
+        }
         let mut app = App {
             vault,
             files,
@@ -299,6 +307,8 @@ impl App {
             new_vault_name: String::new(),
             new_vault_parent,
             new_vault_seed: true,
+            update_state,
+            update_dialog: false,
             dragging_files: Vec::new(),
             collapsed: HashSet::new(),
             pending_insert: None,
@@ -582,7 +592,7 @@ impl App {
         }
     }
 
-    fn save_doc(&mut self, i: usize) -> bool {
+    pub(crate) fn save_doc(&mut self, i: usize) -> bool {
         let is_import_only = self.docs[i]
             .rel
             .extension()
@@ -1160,6 +1170,10 @@ impl App {
             Cmd::SwitchVault => {
                 self.vault_dialog = true;
             }
+            Cmd::CheckUpdates => {
+                self.update_dialog = true;
+                crate::updater::spawn_check(self.update_state.clone(), ctx.clone());
+            }
         }
     }
 
@@ -1251,7 +1265,7 @@ impl App {
     pub fn modal_open(&self) -> bool {
         self.cmd_open || self.rename.is_some() || self.matrix_dialog.is_some()
             || self.func_dialog || self.export_dialog || self.vault_confirm_delete.is_some()
-            || self.vault_dialog
+            || self.vault_dialog || self.update_dialog
     }
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
