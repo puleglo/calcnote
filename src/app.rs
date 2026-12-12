@@ -385,8 +385,23 @@ impl App {
     }
 
     pub fn remove_recent_vault(&mut self, path: &Path) {
-        if vault::same_vault_path(&self.vault, path) {
+        if self.vault_registry.recent.len() <= 1 {
+            self.notify("Open or create another vault before removing the last one");
             return;
+        }
+        if vault::same_vault_path(&self.vault, path) {
+            let Some(next) = self
+                .vault_registry
+                .recent
+                .iter()
+                .find(|p| !vault::same_vault_path(p, path))
+                .cloned()
+            else {
+                return;
+            };
+            if !self.switch_vault(next, false) {
+                return;
+            }
         }
         if cfg!(test) || self.shot.is_some() {
             vault::remove_from_registry_in(&mut self.vault_registry, path);
@@ -1899,8 +1914,10 @@ mod tests {
         assert_eq!(app.vault_registry.recent.len(), 2);
         assert_eq!(app.vault_registry.recent[0], v2);
 
-        app.remove_recent_vault(&v1);
-        assert_eq!(app.vault_registry.recent, vec![v2.clone()]);
+        // Removing the currently active vault switches to the next vault and removes the old one.
+        app.remove_recent_vault(&v2);
+        assert_eq!(app.vault, v1);
+        assert_eq!(app.vault_registry.recent, vec![v1.clone()]);
 
         let _ = std::fs::remove_dir_all(&root);
     }

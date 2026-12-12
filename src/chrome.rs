@@ -1441,66 +1441,70 @@ impl App {
                     ui.add_space(6.0);
                     egui::ScrollArea::vertical().max_height(280.0).show(ui, |ui| {
                         let recent = self.vault_registry.recent.clone();
+                        let can_remove = recent.len() > 1;
                         for path in recent {
                             let is_active = vault::same_vault_path(&self.vault, &path);
                             let exists = path.is_dir();
-                            let w = ui.available_width().max(120.0);
-                            let (rect, resp) = ui.allocate_exact_size(vec2(w, 44.0), Sense::click());
-                            let bg = if is_active {
-                                th.accent_soft
-                            } else if resp.hovered() {
-                                th.hover
-                            } else {
-                                Color32::TRANSPARENT
-                            };
-                            ui.painter().rect_filled(rect, 6.0, bg);
-                            if is_active {
-                                ui.painter().rect_stroke(rect, 6.0, Stroke::new(1.0, th.accent), egui::StrokeKind::Inside);
-                            }
-                            let name = vault::vault_name(&path);
-                            let title = if is_active { format!("● {name}") } else { name };
-                            ui.painter().text(
-                                pos2(rect.left() + 10.0, rect.top() + 14.0),
-                                Align2::LEFT_CENTER,
-                                title,
-                                FontId::proportional(13.5),
-                                if exists { th.text } else { th.muted },
-                            );
-                            let sub = if exists {
-                                path.display().to_string()
-                            } else {
-                                format!("{} (missing)", path.display())
-                            };
-                            ui.painter().text(
-                                pos2(rect.left() + 10.0, rect.top() + 31.0),
-                                Align2::LEFT_CENTER,
-                                sub,
-                                FontId::proportional(11.0),
-                                th.muted,
-                            );
+                            let total_w = ui.available_width().max(120.0);
+                            let btn_w = if can_remove { 26.0 } else { 0.0 };
+                            let row_w = (total_w - btn_w).max(80.0);
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 2.0;
+                                let (rect, resp) = ui.allocate_exact_size(vec2(row_w, 44.0), Sense::click());
+                                let bg = if is_active {
+                                    th.accent_soft
+                                } else if resp.hovered() {
+                                    th.hover
+                                } else {
+                                    Color32::TRANSPARENT
+                                };
+                                ui.painter().rect_filled(rect, 6.0, bg);
+                                if is_active {
+                                    ui.painter().rect_stroke(rect, 6.0, Stroke::new(1.0, th.accent), egui::StrokeKind::Inside);
+                                }
+                                let clip = ui.painter().with_clip_rect(rect.shrink2(vec2(6.0, 2.0)));
+                                let name = vault::vault_name(&path);
+                                let title = if is_active { format!("● {name}") } else { name };
+                                clip.text(
+                                    pos2(rect.left() + 8.0, rect.top() + 14.0),
+                                    Align2::LEFT_CENTER,
+                                    title,
+                                    FontId::proportional(13.5),
+                                    if exists { th.text } else { th.muted },
+                                );
+                                let sub = if exists {
+                                    path.display().to_string()
+                                } else {
+                                    format!("{} (missing)", path.display())
+                                };
+                                clip.text(
+                                    pos2(rect.left() + 8.0, rect.top() + 31.0),
+                                    Align2::LEFT_CENTER,
+                                    sub,
+                                    FontId::proportional(11.0),
+                                    th.muted,
+                                );
+                                if resp.on_hover_text(path.display().to_string()).clicked() {
+                                    switch_to = Some((path.clone(), false));
+                                }
 
-                            // Hover remove button for non-active vaults.
-                            let mut removed_here = false;
-                            if !is_active {
-                                let del_rect = Rect::from_min_size(pos2(rect.right() - 24.0, rect.top() + 10.0), vec2(18.0, 22.0));
-                                let del_resp = ui.interact(del_rect, ui.make_persistent_id(("rm_vault", &path)), Sense::click());
-                                if resp.hovered() || del_resp.hovered() {
+                                if can_remove {
+                                    let (del_rect, del_resp) = ui.allocate_exact_size(vec2(24.0, 44.0), Sense::click());
+                                    if del_resp.hovered() {
+                                        ui.painter().rect_filled(del_rect, 6.0, th.hover);
+                                    }
                                     ui.painter().text(
                                         del_rect.center(),
                                         Align2::CENTER_CENTER,
                                         "✕",
-                                        FontId::proportional(12.0),
+                                        FontId::proportional(13.0),
                                         if del_resp.hovered() { th.error } else { th.muted },
                                     );
+                                    if del_resp.on_hover_text("Remove from list (files are kept)").clicked() {
+                                        remove_path = Some(path.clone());
+                                    }
                                 }
-                                if del_resp.on_hover_text("Remove from list (files are kept)").clicked() {
-                                    remove_path = Some(path.clone());
-                                    removed_here = true;
-                                }
-                            }
-                            if !removed_here && resp.clicked() {
-                                switch_to = Some((path, false));
-                            }
+                            });
                             ui.add_space(3.0);
                         }
                     });
