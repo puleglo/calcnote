@@ -270,8 +270,7 @@ impl Sheet {
             *h = h.wrapping_mul(0x100000001b3);
         };
         feed(&mut h, &(self.decimals as u64).to_le_bytes());
-        for id in self.order() {
-            let Some(r) = self.get(id) else { continue };
+        for r in self.ordered_regions() {
             feed(&mut h, &r.id.to_le_bytes());
             let kind_tag: u8 = match r.kind {
                 Kind::Math => 1,
@@ -341,17 +340,36 @@ impl Sheet {
     }
     /// Region ids in reading order: top to bottom, then left to right.
     pub fn order(&self) -> Vec<u64> {
-        let mut v: Vec<&Region> = self.regions.iter().collect();
-        v.sort_by(|a, b| {
+        self.ordered_regions().map(|region| region.id).collect()
+    }
+    /// Regions in reading order, retaining their relative order at the same position.
+    pub fn ordered_regions(&self) -> impl ExactSizeIterator<Item = &Region> {
+        self.ordered_region_indices().into_iter().map(|index| &self.regions[index])
+    }
+    /// Vector indices for the reading order, for callers that also need to mutate the sheet.
+    pub fn ordered_region_indices(&self) -> Vec<usize> {
+        let mut indices: Vec<usize> = (0..self.regions.len()).collect();
+        indices.sort_by(|&a, &b| {
+            let (a, b) = (&self.regions[a], &self.regions[b]);
             a.y.partial_cmp(&b.y).unwrap_or(std::cmp::Ordering::Equal).then(a.x.partial_cmp(&b.x).unwrap_or(std::cmp::Ordering::Equal))
         });
-        v.into_iter().map(|r| r.id).collect()
+
+        if !self.regions.windows(2).all(|pair| pair[0].id < pair[1].id) {
+            // Keep resolving repeated IDs to their first occurrence in older files.
+            let mut first = HashMap::with_capacity(self.regions.len());
+            for (index, region) in self.regions.iter().enumerate() {
+                first.entry(region.id).or_insert(index);
+            }
+            for index in &mut indices {
+                *index = first[&self.regions[*index].id];
+            }
+        }
+        indices
     }
     /// The sheet as plain text, one region per line.
     pub fn to_text(&self) -> String {
         let mut out = String::new();
-        for id in self.order() {
-            let r = self.get(id).unwrap();
+        for r in self.ordered_regions() {
             match r.kind {
                 Kind::Plot => {
                     let p = r.plot.clone().unwrap_or_default();
@@ -933,8 +951,8 @@ pub fn calculate_to(sheet: &Sheet, base_dir: Option<std::path::PathBuf>, until: 
     let has_symbolic_regions = sheet.regions.iter().any(|r| r.kind == Kind::Math
         && (r.text.contains("->") || r.text.contains('→'))
         && matches!(math::parse_stmt(&r.text), Ok(Stmt::SymEval { .. })));
-    for id in sheet.order() {
-        let r = sheet.get(id).unwrap();
+    for r in sheet.ordered_regions() {
+        let id = r.id;
         let mut res = RegionResult::default();
         match r.kind {
             Kind::Text | Kind::Image => {}
@@ -1209,6 +1227,28 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn ordered_regions_preserve_reading_order_and_cache_hashes() {
+        let mut sheet = Sheet::default();
+        let bottom = sheet.add(Kind::Text, 5.0, 20.0, "bottom");
+        let eval = sheet.add(Kind::Math, 20.0, 10.0, "a + 2 =");
+        let define = sheet.add(Kind::Math, 10.0, 10.0, "a := 5");
+        let tied = sheet.add(Kind::Text, 20.0, 10.0, "tied");
+        let plot = sheet.add(Kind::Plot, 5.0, 30.0, "");
+
+        assert_eq!(sheet.order(), [define, eval, tied, bottom, plot]);
+        assert_eq!(sheet.content_hash(), 0xa9e27b725c7a4a8c);
+        let calc = calculate_to(&sheet, None, Some(eval));
+        assert_eq!(calc.results[&eval].shown.as_ref().unwrap().value.scalar().unwrap(), 7.0);
+        assert!(!calc.results.contains_key(&tied));
+
+        let duplicate = sheet.add(Kind::Text, 2.0, 0.0, "duplicate ID");
+        sheet.get_mut(duplicate).unwrap().id = bottom;
+        assert_eq!(sheet.order(), [bottom, define, eval, tied, bottom, plot]);
+        assert_eq!(sheet.content_hash(), 0xbb2195eacbc5334c);
+        assert_eq!(sheet.to_text(), "bottom\na := 5\na + 2 =\ntied\nbottom\n[plot of sin(x) against x]\n");
+    }
 
     #[test]
     fn plot_piecewise_program_with_gaps() {

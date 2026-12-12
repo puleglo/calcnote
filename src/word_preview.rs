@@ -144,15 +144,15 @@ pub fn show(ui: &mut egui::Ui, doc: &mut Doc, theme: &Theme, enabled: bool) -> O
     let mut text_blocks = Vec::new();
     let ordered: Vec<_> = doc
         .sheet
-        .order()
+        .ordered_region_indices()
         .into_iter()
-        .map(|id| {
+        .map(|index| {
             let start = text_blocks.len();
-            let region = doc.sheet.get(id).unwrap();
+            let region = &doc.sheet.regions[index];
             if region.kind == Kind::Text {
                 text_blocks.extend(report::text_blocks(&region.text));
             }
-            (id, start..text_blocks.len())
+            (index, start..text_blocks.len())
         })
         .collect();
     let (marker, headings) = report::outline(&text_blocks);
@@ -162,8 +162,9 @@ pub fn show(ui: &mut egui::Ui, doc: &mut Doc, theme: &Theme, enabled: bool) -> O
     }
     let mut figures = 0;
     let mut equations = 0;
-    for (id, indices) in ordered {
-        let kind = doc.sheet.get(id).unwrap().kind;
+    for (index, indices) in ordered {
+        let region = &doc.sheet.regions[index];
+        let (id, kind) = (region.id, region.kind);
         let editing = doc.preview_editing == Some(id);
         if editing && !matches!(kind, Kind::Plot | Kind::Math) {
             for index in indices {
@@ -177,7 +178,6 @@ pub fn show(ui: &mut egui::Ui, doc: &mut Doc, theme: &Theme, enabled: bool) -> O
         }
         match kind {
             Kind::Text => {
-                let r = doc.sheet.get(id).unwrap();
                 for index in indices {
                     if marker == Some(index) && !headings.is_empty() {
                         layout.contents(Some(id), &headings, gost);
@@ -198,17 +198,16 @@ pub fn show(ui: &mut egui::Ui, doc: &mut Doc, theme: &Theme, enabled: bool) -> O
                         );
                     }
                 }
-                if r.text.trim().is_empty() {
+                if region.text.trim().is_empty() {
                     layout.text(Some(id), "Text", &font, 0.0, false);
                 }
             }
             Kind::Math => {
-                let region = doc.sheet.get(id).unwrap();
                 layout.formula(doc, region, gost, &mut equations);
             }
             Kind::Plot | Kind::Image => {
-                let texture = figure_texture(ui.ctx(), doc, id);
-                let region = doc.sheet.get(id).unwrap();
+                let texture = figure_texture(ui.ctx(), doc, index);
+                let region = &doc.sheet.regions[index];
                 let spec = region.plot.as_ref();
                 if let Some(texture) = texture {
                     figures += 1;
@@ -800,13 +799,14 @@ fn edit_piece(
     );
 }
 
-fn figure_texture(ctx: &egui::Context, doc: &mut Doc, id: u64) -> Option<egui::TextureHandle> {
+fn figure_texture(ctx: &egui::Context, doc: &mut Doc, index: usize) -> Option<egui::TextureHandle> {
+    let region = &doc.sheet.regions[index];
+    let id = region.id;
     if let Some((rev, texture)) = doc.preview_textures.get(&id)
         && *rev == doc.calc_rev
     {
         return texture.clone();
     }
-    let region = doc.sheet.get(id)?;
     let png = if let Some(image) = &region.image {
         calcnote::xmcd::base64_decode(&image.png_b64).ok()
     } else {

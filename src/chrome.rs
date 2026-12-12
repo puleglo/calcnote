@@ -783,8 +783,7 @@ impl App {
     fn outline_panel(&mut self, ui: &mut egui::Ui, th: &Theme) {
         let Some(d) = self.docs.get_mut(self.active) else { return };
         let mut heads: Vec<(usize, String, f32)> = vec![];
-        for id in d.sheet.order() {
-            let r = d.sheet.get(id).unwrap();
+        for r in d.sheet.ordered_regions() {
             if r.kind == Kind::Text {
                 for line in r.text.lines() {
                     if let Some((level, title)) = crate::model::text_heading(line) {
