@@ -783,6 +783,7 @@ fn commit_region(doc: &mut Doc, id: u64, cross: CommitCrosshair, size: egui::Vec
         if doc.selected == Some(id) {
             doc.selected = None;
         }
+        doc.changed();
     } else if let Some(r) = doc.sheet.get(id).cloned() {
         match cross {
             CommitCrosshair::Keep => {}
@@ -805,7 +806,6 @@ fn commit_region(doc: &mut Doc, id: u64, cross: CommitCrosshair, size: egui::Vec
             }
         }
     }
-    doc.changed();
 }
 
 pub fn show(
@@ -1780,9 +1780,9 @@ pub fn show(
             }
             Act::DuplicateSelected => doc.duplicate_selected(),
             Act::SetText(id, t) => {
-                if let Some(r) = doc.sheet.get_mut(id) {
+                if let Some(r) = doc.sheet.get_mut(id) && r.text != t {
                     r.text = t;
-                    doc.needs_calc = true;
+                    doc.changed();
                 }
             }
             Act::SetWidth(id, w) => {

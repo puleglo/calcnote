@@ -440,6 +440,12 @@ impl App {
     }
 
     pub fn close_tab(&mut self, i: usize) {
+        if self.docs.get(i).is_some_and(|doc| {
+            !doc.needs_save && doc.rel.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("xmcd"))
+        }) {
+            self.remove_tab(i);
+            return;
+        }
         if i < self.docs.len() {
             self.save_doc(i);
             self.remove_tab(i);
@@ -1569,6 +1575,47 @@ mod tests {
         let refreshed = doc.preview_textures[&plot].1.as_ref().unwrap().id();
         assert_ne!(tex, refreshed);
         if let Some(new_tex) = new_tex { assert_eq!(new_tex, refreshed); }
+    }
+
+    #[test]
+    fn closing_xmcd_preserves_clean_file_and_saves_active_text_changes() {
+        let root = std::env::temp_dir().join(format!("calcnote-xmcd-close-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let rel = Path::new("layout.XMCD");
+        let path = root.join(rel);
+        let mut sheet = Sheet::default();
+        sheet.add(Kind::Text, 25.0, 25.0, "Original");
+        let source = crate::xmcd::export_xmcd(&sheet)
+            .replace("orientation=\"portrait\"", "orientation=\"landscape\"")
+            .replace("page-width=\"612\" page-height=\"792\"", "page-width=\"792\" page-height=\"612\"");
+        assert!(source.contains("orientation=\"landscape\""));
+        std::fs::write(&path, &source).unwrap();
+        let ctx = egui::Context::default();
+        let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut app = App::new(&creation, root.clone(), None);
+        let doc = app.doc().unwrap();
+        doc.editing = Some(doc.sheet.regions[0].id);
+        doc.finish_editing();
+        app.close_tab(0);
+        assert!(app.docs.is_empty());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), source);
+
+        app.open(rel);
+        let doc = app.doc().unwrap();
+        doc.editing = Some(doc.sheet.regions[0].id);
+        doc.focus_edit = true;
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let mut insert = Some(" revised".into());
+            let mut open_matrix = false;
+            crate::sheet_view::show(ui, &mut app.docs[0], &root, &app.theme, &mut insert, true, &mut open_matrix);
+        });
+        out.textures_delta.clear();
+        assert!(app.docs[0].editing.is_some() && app.docs[0].needs_save);
+        app.close_tab(0);
+        assert!(app.docs.is_empty());
+        assert_eq!(vault::load(&path).unwrap().regions[0].text, "Original revised");
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_dir(root).unwrap();
     }
 
     #[test]
