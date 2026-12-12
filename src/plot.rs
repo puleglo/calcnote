@@ -475,10 +475,16 @@ pub fn paint_3d(painter: &egui::Painter, rect: Rect, data: &PlotData, kind: Plot
     // Project grid vertices and keep the projection common to all 3D plot types.
     let rows = surf.rows;
     let cols = surf.cols;
-    let xy = |r: usize, c: usize| (
-        ((surf.xs[c] - xmin) / xspan * 2.0 - 1.0) as f32,
-        ((surf.ys[r] - ymin) / yspan * 2.0 - 1.0) as f32,
-    );
+    let xy = |r: usize, c: usize| {
+        let (x, y) = match (&surf.px, &surf.py) {
+            (Some(px), Some(py)) => (px[r * cols + c], py[r * cols + c]),
+            _ => (surf.xs[c], surf.ys[r]),
+        };
+        (
+            ((x - xmin) / xspan * 2.0 - 1.0) as f32,
+            ((y - ymin) / yspan * 2.0 - 1.0) as f32,
+        )
+    };
     let mut verts = Vec::with_capacity(rows * cols);
     for r in 0..rows {
         for c in 0..cols {

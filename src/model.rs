@@ -412,6 +412,12 @@ pub struct Surface3d {
     pub zmin: f64,
     pub zmax: f64,
     pub label: String,
+    /// Per-vertex x / y (row-major `rows * cols`) for parametric surfaces `(X(u,v); Y(u,v); Z(u,v))`.
+    /// `xs`/`ys` then only describe the (padded, equal-span) bounding box.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub px: Option<Vec<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub py: Option<Vec<f64>>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -663,9 +669,88 @@ pub fn split_top(s: &str, sep: char) -> Vec<String> {
     out
 }
 
+/// Parametric surface `X(u,v); Y(u,v); Z(u,v)`: `spec.x`/`spec.y` name the parameters,
+/// `xmin..xmax` and `ymin..ymax` give their ranges. The box is made a cube so the shape isn't distorted.
+fn plot_parametric_surface(spec: &PlotSpec, env: &Env, parts: &[String], data: &mut PlotData) {
+    let bound = |src: &str, default: f64| {
+        math::parse_expr(src).and_then(|e| math::eval(&e, env)).and_then(|v| v.scalar()).unwrap_or(default)
+    };
+    let uname = if spec.x.trim().is_empty() { "u" } else { spec.x.trim() };
+    let vname = if spec.y.trim().is_empty() { "v" } else { spec.y.trim() };
+    let (ulo, uhi) = (bound(&spec.xmin, 0.0), bound(&spec.xmax, std::f64::consts::TAU));
+    let (vlo, vhi) = (bound(&spec.ymin, -1.0), bound(&spec.ymax, 1.0));
+    if uname == vname || !(ulo.is_finite() && uhi.is_finite() && vlo.is_finite() && vhi.is_finite()) {
+        data.error = Some("Parametric surface needs two different parameters with finite ranges".into());
+        return;
+    }
+    let mut exprs = Vec::with_capacity(3);
+    for p in parts {
+        match math::parse_expr(p) {
+            Ok(e) => exprs.push(e),
+            Err(err) => {
+                data.error = Some(format!("{p}: {err}"));
+                return;
+            }
+        }
+    }
+    let (nu, nv) = (96usize, 24usize);
+    let (rows, cols) = (nv + 1, nu + 1);
+    let mut local = env.clone();
+    let (mut px, mut py, mut zs) = (Vec::with_capacity(rows * cols), Vec::with_capacity(rows * cols), Vec::with_capacity(rows * cols));
+    let mut last_error = None;
+    for j in 0..rows {
+        let v = vlo + (vhi - vlo) * j as f64 / nv as f64;
+        local.vars.insert(vname.to_string(), Binding::Val(Value::num(v)));
+        for i in 0..cols {
+            let u = ulo + (uhi - ulo) * i as f64 / nu as f64;
+            local.vars.insert(uname.to_string(), Binding::Val(Value::num(u)));
+            let mut f = |e: &Expr| math::eval(e, &local).and_then(|r| r.scalar()).unwrap_or_else(|err| {
+                last_error = Some(err);
+                f64::NAN
+            });
+            px.push(f(&exprs[0]));
+            py.push(f(&exprs[1]));
+            zs.push(f(&exprs[2]));
+        }
+    }
+    let range = |v: &[f64]| {
+        v.iter().filter(|x| x.is_finite()).fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), &x| (a.min(x), b.max(x)))
+    };
+    let (rx, ry, rz) = (range(&px), range(&py), range(&zs));
+    if !(rx.0.is_finite() && ry.0.is_finite() && rz.0.is_finite()) {
+        data.error = Some(last_error.unwrap_or_else(|| "no finite surface values".into()));
+        return;
+    }
+    // Equal span on all axes (a cube), centred on each range.
+    let half = [rx, ry, rz].iter().map(|r| (r.1 - r.0) / 2.0).fold(0.0, f64::max).max(1e-9) * 1.0001;
+    let mid = |r: (f64, f64)| (r.0 + r.1) / 2.0;
+    let axis = |r: (f64, f64), n: usize| -> Vec<f64> {
+        (0..n).map(|k| mid(r) - half + 2.0 * half * k as f64 / (n - 1) as f64).collect()
+    };
+    data.surface = Some(Surface3d {
+        rows,
+        cols,
+        xs: axis(rx, cols),
+        ys: axis(ry, rows),
+        zs,
+        zmin: mid(rz) - half,
+        zmax: mid(rz) + half,
+        label: spec.ys.trim().to_string(),
+        px: Some(px),
+        py: Some(py),
+    });
+}
+
 fn plot_data_3d(spec: &PlotSpec, env: &Env) -> PlotData {
     let mut data = PlotData::default();
     let zsrc = spec.ys.trim();
+    if matches!(spec.effective_kind(), PlotKind::Surface3d | PlotKind::Scatter3d) {
+        let parts = split_top(zsrc, ';');
+        if parts.len() == 3 {
+            plot_parametric_surface(spec, env, &parts, &mut data);
+            return data;
+        }
+    }
     if zsrc.is_empty() {
         data.error = Some("Enter a matrix Z, function z_surf, or expression in x, y".into());
         return data;
@@ -694,7 +779,7 @@ fn plot_data_3d(spec: &PlotSpec, env: &Env) -> PlotData {
             zmin -= 1.0;
             zmax += 1.0;
         }
-        data.surface = Some(Surface3d { rows, cols, xs, ys, zs, zmin, zmax, label: zsrc.to_string() });
+        data.surface = Some(Surface3d { rows, cols, xs, ys, zs, zmin, zmax, label: zsrc.to_string(), px: None, py: None });
     };
 
     // 1) Bare 2-arg function identifier (e.g. `z_surf`), Mathcad 3D surface plot style.

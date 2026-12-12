@@ -549,9 +549,13 @@ fn surface(c: &mut Canvas, spec: &PlotSpec, s: &Surface3d) {
     let (sp, cp) = pitch.sin_cos();
     let bounds = Bounds::new(s.xs.iter().copied(), s.ys.iter().copied()).unwrap();
     let normalize = |r: usize, col: usize, z: f64| {
+        let (x, y) = match (&s.px, &s.py) {
+            (Some(px), Some(py)) => (px[r * s.cols + col], py[r * s.cols + col]),
+            _ => (s.xs[col], s.ys[r]),
+        };
         [
-            2.0 * Bounds::frac(s.xs[col], bounds.x0, bounds.x1) - 1.0,
-            2.0 * Bounds::frac(s.ys[r], bounds.y0, bounds.y1) - 1.0,
+            2.0 * Bounds::frac(x, bounds.x0, bounds.x1) - 1.0,
+            2.0 * Bounds::frac(y, bounds.y0, bounds.y1) - 1.0,
             2.0 * z_level(s, z) - 1.0,
         ]
     };
