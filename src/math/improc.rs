@@ -173,6 +173,7 @@ fn otsu(a: &Mat<f64>) -> f64 {
     }
 }
 pub(super) fn call(name: &str, args: &[Value]) -> Option<R> {
+    if matches!(name,"freichen"|"laplace4"|"laplace8"|"laplace24"|"immse"|"getnoise"|"makeri") {return Some(p7b(name,args));}
     if name=="shape_features" {return Some(shape_features(args));}
     if matches!(name,"wave2d"|"iwave2d") {return Some((|| {
         if args.len()!=2 {return Err("wave2d expects image,level".into());}image(&args[0])?;
@@ -832,6 +833,9 @@ fn filters(
                 for x in 0..k.nrows() {
                     for y in 0..k.ncols() {
                         if k[(x, y)] != 0. {
+                            if name == "medfilt" && (i as isize + x as isize - 1 < 0
+                                || j as isize + y as isize - 1 < 0
+                                || i + x >= r + 1 || j + y >= c + 1) { continue; }
                             v.push(sample(
                                 a,
                                 i as isize + x as isize - k.nrows() as isize / 2,
@@ -849,7 +853,8 @@ fn filters(
                     mean + (a[(i, j)] - mean) * (var - noise).max(0.) / var.max(f64::EPSILON)
                 } else {
                     v.sort_by(f64::total_cmp);
-                    v[(q * (v.len() - 1) as f64).round() as usize]
+                    if name == "medfilt" {(v[(v.len()-1)/2]+v[v.len()/2])/2.}
+                    else {v[(q * (v.len() - 1) as f64).round() as usize]}
                 }
             })))
         }
@@ -1501,4 +1506,118 @@ fn shape_features(args:&[Value])->R {
   let v=shape_features(&[m.clone()]).unwrap();let Value::Mat(f)=v else{panic!()};assert_eq!((f.rows,f.cols),(2,51));assert_eq!(f.get(1,0),0.5);assert_eq!(f.get(1,1),0.5);assert_eq!(f.get(1,6),4.);assert_eq!(f.get(1,2),0.25);assert!((f.get(1,44)-0.125).abs()<1e-12);
   let w=call("wave2d",&[m.clone(),Value::num(2.)]).unwrap().unwrap();let z=call("iwave2d",&[w,Value::num(2.)]).unwrap().unwrap();for (x,y) in m.to_vec().iter().zip(z.to_vec()){assert!((x-y).abs()<1e-10);}
  }
+}
+
+// Handbook edge kernels leave the perimeter untreated (zero).
+fn p7b(name: &str, a: &[Value]) -> R {
+    let arity = if matches!(name, "immse" | "makeri") {
+        2
+    } else {
+        1
+    };
+    if a.len() != arity {
+        return Err(format!("{name} expects {arity} arguments"));
+    }
+    let m = image(&a[0])?;
+    let (r, c) = (m.nrows(), m.ncols());
+    if arity == 2 {
+        let q = image(&a[1])?;
+        if (r, c) != (q.nrows(), q.ncols()) {
+            return Err("image dimensions must match".into());
+        }
+        if name == "immse" {
+            return Ok(Value::num(
+                m.iter()
+                    .zip(q.iter())
+                    .map(|(x, y)| (x - y).powi(2))
+                    .sum::<f64>()
+                    / (r * c) as f64,
+            ));
+        }
+        return Ok(Value::Mat(Matrix::from_complex(
+            r,
+            c,
+            (0..r).flat_map(|i| {
+                (0..c).map({
+                    let m = &m;
+                    let q = &q;
+                    move |j| super::Complex::new(m[(i, j)], q[(i, j)])
+                })
+            }),
+            NODIM,
+            false,
+        )));
+    }
+    if name == "getnoise" {
+        let filtered = image(&run("medfilt", a)?)?;
+        return Ok(out(make(r, c, |i, j| filtered[(i, j)] - m[(i, j)])));
+    }
+    let radius = if name == "laplace24" { 2 } else { 1 };
+    Ok(out(make(r, c, |i, j| {
+        if i < radius || j < radius || i + radius >= r || j + radius >= c {
+            return 0.;
+        }
+        if name == "freichen" {
+            let w = [1., 2f64.sqrt(), 1.];
+            let (mut x, mut y) = (0., 0.);
+            for k in 0..3 {
+                x += w[k] * (m[(i - 1, j + k - 1)] - m[(i + 1, j + k - 1)]);
+                y += w[k] * (m[(i + k - 1, j + 1)] - m[(i + k - 1, j - 1)]);
+            }
+            return x.hypot(y) / (2. + 2f64.sqrt());
+        }
+        let mut sum = 0.;
+        let mut n = 0.;
+        for y in i - radius..=i + radius {
+            for x in j - radius..=j + radius {
+                if (y == i && x == j) || (name == "laplace4" && y != i && x != j) {
+                    continue;
+                }
+                sum += m[(y, x)];
+                n += 1.;
+            }
+        }
+        m[(i, j)] - sum / n
+    })))
+}
+
+#[cfg(test)]
+mod p7b_tests {
+    use super::*;
+    fn m(r: usize, c: usize, d: Vec<f64>) -> Value {
+        Value::Mat(Matrix::real(r, c, d, NODIM))
+    }
+    #[test]
+    fn normalized_laplacians_and_freichen() {
+        let mut d = vec![0.; 49];
+        d[24] = 1.;
+        let x = m(7, 7, d);
+        for (name, n) in [("laplace4", 4.), ("laplace8", 8.), ("laplace24", 24.)] {
+            let y = image(&p7b(name, &[x.clone()]).unwrap()).unwrap();
+            assert_eq!(y[(3, 3)], 1.);
+            assert!((y[(3, 4)] + 1. / n).abs() < 1e-12);
+            assert_eq!(y[(0, 0)], 0.);
+        }
+        let x = m(5, 5, (0..25).map(|i| (i % 5) as f64).collect());
+        let y = image(&p7b("freichen", &[x]).unwrap()).unwrap();
+        assert!((y[(2, 2)] - 2.).abs() < 1e-12);
+    }
+    #[test]
+    fn error_noise_and_complex_parts() {
+        let a = m(3, 3, vec![1.; 9]);
+        let mut d = vec![1.; 9];
+        d[4] = 10.;
+        let b = m(3, 3, d);
+        assert_eq!(
+            p7b("immse", &[a.clone(), b.clone()]).unwrap().to_vec(),
+            vec![9.]
+        );
+        let noise = image(&p7b("getnoise", &[b]).unwrap()).unwrap();
+        assert_eq!(noise[(1, 1)], -9.);
+        assert_eq!(noise[(0, 0)], 0.);
+        let z = p7b("makeri", &[a.clone(), a.clone()]).unwrap();
+        let Value::Mat(z) = z else { panic!() };
+        assert!(z.complex_values().all(|z| z.re == 1. && z.im == 1.));
+        assert!(p7b("immse", &[a, m(1, 1, vec![1.])]).is_err());
+    }
 }

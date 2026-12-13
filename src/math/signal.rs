@@ -260,6 +260,7 @@ fn subst(p: &[Z], u: &[Z], v: &[Z], degree: usize) -> Vec<Z> {
     r
 }
 pub(super) fn call(name: &str, v: &[Value]) -> Option<R> {
+    if matches!(name,"phasecor"|"idwavelet"|"dwavelet"|"remez") {return Some(p7b(name,v));}
     if name == "setwindow" {return Some((|| {
         if v.len()!=1 {return err("setwindow expects index");}
         let k=scalar(&v[0])?;if k.fract()!=0. || !(0. ..=7.).contains(&k) {return err("window index must be 0..7");}
@@ -1048,4 +1049,296 @@ fn timefreq(v: &[Value]) -> R {
         }
     }
     Ok(array(n, frames, data))
+}
+
+fn p7b(name: &str, v: &[Value]) -> R {
+    if name == "remez" {
+        return remez(v);
+    }
+    if v.len() != 1 {
+        return err("expected one argument");
+    }
+    let m = mat(&v[0])?;
+    if m.is_complex() || m.real_data().iter().any(|x| !x.is_finite()) {
+        return err("expected finite real data");
+    }
+    if name == "phasecor" {
+        let mut d = m.real_data();
+        let (lines, len, stride) = if m.rows == 1 {
+            (1, m.cols, 1)
+        } else {
+            (m.cols, m.rows, m.cols)
+        };
+        for c in 0..lines {
+            let mut prev = d[c];
+            let mut offset = 0.;
+            for i in 1..len {
+                let k = c + i * stride;
+                let x = d[k];
+                let delta = x - prev;
+                let mut wrapped = (delta + PI).rem_euclid(2. * PI) - PI;
+                if wrapped == -PI && delta > 0. {
+                    wrapped = PI;
+                }
+                if delta.abs() > PI {
+                    offset += wrapped - delta;
+                }
+                d[k] = x + offset;
+                prev = x;
+            }
+        }
+        return Ok(Value::Mat(Matrix::real(m.rows, m.cols, d, m.dims)));
+    }
+    if (m.rows != 1 && m.cols != 1) || m.len() < 4 || !m.len().is_power_of_two() {
+        return err("D4 requires a power-of-two vector of length >= 4");
+    }
+    let f = super::wavelets::call("daublet", &[Value::num(4.)]).unwrap()?;
+    super::wavelets::call(
+        if name == "idwavelet" { "idwt" } else { "dwt" },
+        &[v[0].clone(), Value::num((m.len().ilog2() - 1) as f64), f],
+    )
+    .unwrap()
+}
+
+/// Discrete weighted minimax design by exchange of alternating extrema.
+fn remez(v: &[Value]) -> R {
+    if v.len() != 4 {
+        return err("remez expects grid,response,weights,length");
+    }
+    let g = vec(&v[0])?;
+    let r = vec(&v[1])?;
+    let w = vec(&v[2])?;
+    let n = count(&v[3])?;
+    if n < 8 || n > 1024 || g.len() != r.len() || g.len() != w.len() {
+        return err("invalid remez dimensions or length (8..1024)");
+    }
+    if g.iter()
+        .chain(&r)
+        .chain(&w)
+        .any(|x| x.im != 0. || !x.re.is_finite())
+        || g.iter().any(|x| !(0. ..=0.5).contains(&x.re))
+        || g.windows(2).any(|x| x[0].re >= x[1].re)
+        || r.iter().any(|x| !(0. ..=1.).contains(&x.re))
+        || w.iter().any(|x| !(0. ..=1.).contains(&x.re))
+    {
+        return err("invalid remez grid, response or weights");
+    }
+    let k = n.div_ceil(2);
+    let ids: Vec<_> = (0..g.len())
+        .filter(|&i| w[i].re > 0. && (n % 2 == 1 || g[i].re < 0.5))
+        .collect();
+    if ids.len() < k + 1 {
+        return err("too few weighted grid points");
+    }
+    let basis = |i: usize, j: usize| {
+        (2. * PI * g[i].re * (j as f64 + if n % 2 == 0 { 0.5 } else { 0. })).cos()
+    };
+    let mut ext: Vec<_> = (0..=k).map(|j| ids[j * (ids.len() - 1) / k]).collect();
+    let mut coeff = vec![0.; k];
+    for _ in 0..100 {
+        let mut a = vec![vec![0.; k + 2]; k + 1];
+        for (row, &i) in ext.iter().enumerate() {
+            for j in 0..k {
+                a[row][j] = basis(i, j);
+            }
+            a[row][k] = if row % 2 == 0 { 1. } else { -1. } / w[i].re;
+            a[row][k + 1] = r[i].re;
+        }
+        for j in 0..=k {
+            let pivot = (j..=k)
+                .max_by(|&x, &y| a[x][j].abs().total_cmp(&a[y][j].abs()))
+                .unwrap();
+            a.swap(j, pivot);
+            if a[j][j].abs() < 1e-14 {
+                return err("singular remez exchange");
+            }
+            let q = a[j][j];
+            for t in j..k + 2 {
+                a[j][t] /= q;
+            }
+            for i in 0..=k {
+                if i != j {
+                    let q = a[i][j];
+                    for t in j..k + 2 {
+                        a[i][t] -= q * a[j][t];
+                    }
+                }
+            }
+        }
+        for j in 0..k {
+            coeff[j] = a[j][k + 1];
+        }
+        let errors: Vec<_> = ids
+            .iter()
+            .map(|&i| w[i].re * ((0..k).map(|j| coeff[j] * basis(i, j)).sum::<f64>() - r[i].re))
+            .collect();
+        let mut peaks: Vec<usize> = Vec::new();
+        for t in 0..ids.len() {
+            if (t == 0 || errors[t].abs() >= errors[t - 1].abs())
+                && (t + 1 == ids.len() || errors[t].abs() >= errors[t + 1].abs())
+            {
+                if let Some(&last) = peaks.last() {
+                    if errors[last].is_sign_positive() == errors[t].is_sign_positive() {
+                        if errors[t].abs() > errors[last].abs() {
+                            *peaks.last_mut().unwrap() = t;
+                        }
+                        continue;
+                    }
+                }
+                peaks.push(t);
+            }
+        }
+        while peaks.len() > k + 1 {
+            let t = (0..peaks.len())
+                .min_by(|&i, &j| errors[peaks[i]].abs().total_cmp(&errors[peaks[j]].abs()))
+                .unwrap();
+            if t == 0 || t + 1 == peaks.len() || peaks.len() == k + 2 {
+                let end = if errors[peaks[0]].abs() < errors[*peaks.last().unwrap()].abs() {
+                    0
+                } else {
+                    peaks.len() - 1
+                };
+                peaks.remove(end);
+            } else {
+                let neighbor = if errors[peaks[t - 1]].abs() < errors[peaks[t + 1]].abs() {
+                    t - 1
+                } else {
+                    t + 1
+                };
+                let high = t.max(neighbor);
+                let low = t.min(neighbor);
+                peaks.remove(high);
+                peaks.remove(low);
+            }
+        }
+        if peaks.len() != k + 1 {
+            break;
+        }
+        let next: Vec<_> = peaks.iter().map(|&t| ids[t]).collect();
+        if next == ext {
+            break;
+        }
+        ext = next;
+    }
+    let mut h = vec![0.; n];
+    for j in 0..k {
+        if n % 2 == 1 {
+            let c = n / 2;
+            if j == 0 {
+                h[c] = coeff[0];
+            } else {
+                h[c - j] = coeff[j] / 2.;
+                h[c + j] = coeff[j] / 2.;
+            }
+        } else {
+            h[n / 2 - 1 - j] = coeff[j] / 2.;
+            h[n / 2 + j] = coeff[j] / 2.;
+        }
+    }
+    Ok(real(h))
+}
+
+#[cfg(test)]
+mod p7b_tests {
+    use super::*;
+    #[test]
+    fn phase_columns_and_row() {
+        for (r, c, d) in [
+            (1, 3, vec![0., 3., -3.]),
+            (3, 2, vec![0., 0., 3., -3., -3., 3.]),
+        ] {
+            let x = Value::Mat(Matrix::real(r, c, d, NODIM));
+            let y = p7b("phasecor", &[x]).unwrap();
+            let m = mat(&y).unwrap();
+            assert_eq!((m.rows, m.cols), (r, c));
+            if r == 1 {
+                assert!((m.real_data()[2] - (2. * PI - 3.)).abs() < 1e-12);
+            } else {
+                assert!((m.real_data()[4] - (2. * PI - 3.)).abs() < 1e-12);
+                assert!((m.real_data()[5] - (3. - 2. * PI)).abs() < 1e-12);
+            }
+        }
+    }
+    #[test]
+    fn legacy_d4_roundtrip() {
+        let x = real((0..32).map(|i| (i as f64).sin()).collect());
+        let y = p7b("dwavelet", &[x.clone()]).unwrap();
+        let z = p7b("idwavelet", &[y]).unwrap();
+        for (a, b) in x.to_vec().iter().zip(z.to_vec()) {
+            assert!((a - b).abs() < 1e-12);
+        }
+        assert!(p7b("idwavelet", &[real(vec![1.; 7])]).is_err());
+    }
+    #[test]
+    fn handbook_remez() {
+        let g: Vec<f64> = (0..250).map(|i| i as f64 / 500.).collect();
+        let r = g
+            .iter()
+            .map(|&f| {
+                if f < 0.3 {
+                    1.
+                } else if f > 0.35 {
+                    0.
+                } else {
+                    1. - (f - 0.3) / 0.05
+                }
+            })
+            .collect();
+        let w = g
+            .iter()
+            .map(|&f| if f < 0.3 || f > 0.35 { 1. } else { 0.5 })
+            .collect();
+        let h = remez(&[real(g), real(r), real(w), Value::num(17.)])
+            .unwrap()
+            .to_vec();
+        assert_eq!(h.len(), 17);
+        for i in 0..17 {
+            assert!((h[i] - h[16 - i]).abs() < 1e-12);
+        }
+        let dc = h.iter().sum::<f64>();
+        let ny = h
+            .iter()
+            .enumerate()
+            .map(|(i, x)| if i % 2 == 0 { *x } else { -x })
+            .sum::<f64>();
+        // The supplied discrete grid has a minimax ripple of 0.0845618257;
+        // the Handbook's legacy solver reports the larger ~0.096 ripple.
+        assert!(((dc - 1.).abs() - 0.0845618256984).abs() < 1e-10, "{dc}");
+        assert!(ny.abs() < 0.096, "{ny}");
+        let h = remez(&[
+            real((0..80).map(|i| i as f64 / 160.).collect()),
+            real(vec![1.; 80]),
+            real(vec![1.; 80]),
+            Value::num(8.),
+        ])
+        .unwrap();
+        assert_eq!(h.to_vec().len(), 8);
+        assert!(remez(&[]).is_err());
+    }
+}
+
+#[cfg(test)]
+mod p7b_dispatch_tests {
+    #[test]
+    fn new_functions_reach_evaluator() {
+        use crate::math::{Env, eval, parse_expr};
+        for expr in [
+            "phasecor([0;3;-3])",
+            "idwavelet(dwavelet([1;2;3;4]))",
+            "freichen([1,2,3;4,5,6;7,8,9])",
+            "laplace4([1,2;3,4])",
+            "laplace8([1,2;3,4])",
+            "laplace24([1,2;3,4])",
+            "immse([1;2],[1;3])",
+            "getnoise([1,2;3,4])",
+            "makeri([1;2],[3;4])",
+            "waveterp2d(0.5,0.5,dwt([1,1;1,1],1,daublet(2)),1,0,0,daublet(2))",
+            "tfPlotFromWPT([1;2;3;4],wavebs(1,1),1,1)",
+        ] {
+            assert!(
+                eval(&parse_expr(expr).unwrap(), &Env::standard()).is_ok(),
+                "{expr}"
+            );
+        }
+    }
 }

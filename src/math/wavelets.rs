@@ -297,6 +297,7 @@ fn maxlevel(m: &Matrix) -> usize {
     }
 }
 pub(super) fn call(name: &str, a: &[Value]) -> Option<Result<Value, String>> {
+    if matches!(name,"waveterp2d"|"tfPlotFromWPT") {return Some(p7b(name,a));}
     if matches!(name,"extract_basis"|"basis_display2d"|"dwti"|"idwti"|"waveshrink") {return Some(extra(name,a));}
     if name=="wpt" && a.len()==3 && !matches!(&a[1],Value::Mat(_)) {
         return Some((|| {let m=mat(&a[0])?;let j=int(&a[1],maxlevel(m))?;
@@ -915,4 +916,191 @@ pub(super) fn local_cosine(y:&Value, level:&Value, bell:&impl Fn(f64)->Result<f6
         table.push(Value::Mat(Matrix::real(m.rows,m.cols,coefficients,m.dims)));
     }
     Ok(Value::StrMat{rows:table.len(),cols:1,data:table})
+}
+
+fn p7b(name: &str, a: &[Value]) -> Result<Value, String> {
+    if name == "waveterp2d" {
+        if a.len() != 7 {
+            return Err("waveterp2d expects x,y,transform,level,row,column,filter".into());
+        }
+        let x = a[0].plain_scalar("x")?;
+        let y = a[1].plain_scalar("y")?;
+        if !x.is_finite() || !y.is_finite() {
+            return Err("coordinates must be finite".into());
+        }
+        let m = mat(&a[2])?;
+        if m.rows == 1 || m.cols == 1 {
+            return Err("expected 2D transform".into());
+        }
+        let l = int(&a[3], maxlevel(m))?;
+        let row = int(&a[4], (1 << l) - 1)?;
+        let col = int(&a[5], (1 << l) - 1)?;
+        let (h, w) = (m.rows >> l, m.cols >> l);
+        let src = m.real_data();
+        let mut d = vec![0.; m.len()];
+        for i in row * h..(row + 1) * h {
+            for j in col * w..(col + 1) * w {
+                d[i * m.cols + j] = src[i * m.cols + j];
+            }
+        }
+        let z = transform(
+            "iwpt",
+            &[
+                Value::Mat(Matrix::real(m.rows, m.cols, d, m.dims)),
+                a[3].clone(),
+                a[6].clone(),
+            ],
+        )?;
+        let z = mat(&z)?.real_data();
+        // Evaluate the periodic scaling functions with the refinement cascade.
+        // Ten dyadic refinements give 1/1024-sample resolution; interpolate the
+        // final grid for arbitrary real coordinates.
+        let bank = Bank::from(&a[6])?;
+        let mut phi = vec![1.];
+        let mut scale = 1usize;
+        for _ in 0..10 {
+            let mut next = vec![0.; phi.len() + (bank.b.len() - 1) * scale];
+            // phi_q(t) = sqrt(2) sum h[k] phi_(q-1)(2t-k).
+            // On the refined grid the old samples are shifted by k*scale.
+            for (k, h) in bank.b.iter().enumerate() {
+                for (i, p) in phi.iter().enumerate() {
+                    next[i + k * scale] += 2f64.sqrt() * h * p;
+                }
+            }
+            phi = next;
+            scale *= 2;
+        }
+        let weights = |x: f64, n: usize| {
+            let mut weights = vec![0.; n];
+            let x = x.rem_euclid(n as f64);
+            let support = (phi.len() - 1) as f64 / scale as f64;
+            for i in (x - support).ceil() as isize..=x.floor() as isize {
+                let t = (x - i as f64) * scale as f64;
+                let k = t.floor() as usize;
+                if k < phi.len() {
+                    let v = phi[k] * (1. - t.fract())
+                        + phi.get(k + 1).copied().unwrap_or(0.) * t.fract();
+                    weights[i.rem_euclid(n as isize) as usize] += v;
+                }
+            }
+            weights
+        };
+        let wx = weights(x, m.rows);
+        let wy = weights(y, m.cols);
+        let mut result = 0.;
+        for i in 0..m.rows {
+            for j in 0..m.cols {
+                result += z[i * m.cols + j] * wx[i] * wy[j];
+            }
+        }
+        return Ok(Value::Num(result, m.dims));
+    }
+    if a.len() != 4 {
+        return Err("tfPlotFromWPT expects coefficients,basis,hsize,vsize".into());
+    }
+    let m = mat(&a[0])?;
+    if m.rows != 1 && m.cols != 1 {
+        return Err("expected coefficient vector".into());
+    }
+    let b = mat(&a[1])?;
+    if b.cols != 2 {
+        return Err("expected 1D packet basis".into());
+    }
+    let hs = int(&a[2], 1024)?;
+    let vs = int(&a[3], 1024)?;
+    let n = m.len();
+    if hs == 0
+        || vs == 0
+        || n.checked_mul(n)
+            .and_then(|x| x.checked_mul(hs))
+            .and_then(|x| x.checked_mul(vs))
+            .unwrap_or(usize::MAX)
+            > 16_000_000
+    {
+        return Err("invalid plot dimensions".into());
+    }
+    let (height, width) = (n * vs, n * hs);
+    let mut d = vec![0.; height * width];
+    let src = m.real_data();
+    let mut used = vec![false; n];
+    for row in b.real_data().chunks(2) {
+        let l = int(&Value::num(row[0]), maxlevel(m))?;
+        let band = int(&Value::num(row[1]), (1 << l) - 1)?;
+        let bands = 1 << l;
+        let count = n / bands;
+        for k in 0..count {
+            let index = band * count + k;
+            if used[index] {
+                return Err("overlapping packet basis".into());
+            }
+            used[index] = true;
+            // Wavedef.xmcd uses coefficient magnitudes, replicated over each tile.
+            for y in band * height / bands..(band + 1) * height / bands {
+                for x in k * hs * bands..(k + 1) * hs * bands {
+                    d[(height - 1 - y) * width + x] = src[index].abs();
+                }
+            }
+        }
+    }
+    if used.contains(&false) {
+        return Err("packet basis leaves gaps".into());
+    }
+    let lo = d.iter().copied().fold(f64::INFINITY, f64::min);
+    let hi = d.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    for x in &mut d {
+        *x = if hi == lo {
+            255.
+        } else {
+            255. - 255. * (*x - lo) / (hi - lo)
+        };
+    }
+    Ok(output(height, width, d))
+}
+
+#[cfg(test)]
+mod p7b_tests {
+    use super::*;
+    #[test]
+    fn interpolated_components_sum_to_signal() {
+        let x = output(8, 8, vec![1.; 64]);
+        let f = run("daublet", &[Value::num(4.)]).unwrap();
+        let w = transform("wpt", &[x.clone(), Value::num(1.), f.clone()]).unwrap();
+        for i in 0..8 {
+            for j in 0..8 {
+                let mut sum = 0.;
+                for r in 0..2 {
+                    for c in 0..2 {
+                        sum += p7b(
+                            "waveterp2d",
+                            &[
+                                Value::num(i as f64),
+                                Value::num(j as f64),
+                                w.clone(),
+                                Value::num(1.),
+                                Value::num(r as f64),
+                                Value::num(c as f64),
+                                f.clone(),
+                            ],
+                        )
+                        .unwrap()
+                        .plain_scalar("result")
+                        .unwrap();
+                    }
+                }
+                assert!((sum - x.to_vec()[i * 8 + j]).abs() < 1e-12);
+            }
+        }
+    }
+    #[test]
+    fn handbook_packet_plot() {
+        let w = output(4, 1, vec![1., 2., 3., 4.]);
+        let b = basis(1, 1, true);
+        let y = p7b("tfPlotFromWPT", &[w, b, Value::num(2.), Value::num(1.)]).unwrap();
+        let m = mat(&y).unwrap();
+        assert_eq!((m.rows, m.cols), (4, 8));
+        assert!((m.real_data()[0] - 85.).abs() < 1e-12);
+        assert_eq!(m.real_data()[7], 0.);
+        assert_eq!(m.real_data()[24], 255.);
+        assert!(p7b("tfPlotFromWPT", &[]).is_err());
+    }
 }
