@@ -6942,7 +6942,7 @@ mod stage1b_tests {
 mod comparison_worksheet_tests {
     #[test]
     fn comparison_vault_calculates_without_errors() {
-        let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("comparison_worksheets");
+        let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("fixtures").join("worksheets");
         for name in [
             "01_new_capabilities_faer.calc",
             "02_accuracy_quadrature_stats_roots.calc",
