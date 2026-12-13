@@ -1,5 +1,7 @@
 //! The calculation engine: parsing, units, values and evaluation.
 
+use faer::linalg::solvers::Solve;
+
 use rustc_hash::FxHashMap;
 use std::sync::OnceLock;
 use std::rc::Rc;
@@ -1487,24 +1489,10 @@ fn mul(a: &Value, b: &Value) -> Result<Value, String> {
                 return Err(format!("can't multiply {}×{} by {}×{}", m.rows, m.cols, n.rows, n.cols));
             }
             if m.is_complex() || n.is_complex() {
-                let values = (0..m.rows).flat_map(|i| (0..n.cols).map(move |j| {
-                    (0..m.cols).fold(Complex::default(), |sum, k| {
-                        sum + m.at(i * m.cols + k) * n.at(k * n.cols + j)
-                    })
-                }));
-                return Ok(Value::Mat(Matrix::from_complex(m.rows, n.cols, values, dims, false)));
+                return Ok(Value::Mat(from_dense((&dense(m) * &dense(n)).as_ref(), dims)));
             }
-            let mut data = vec![0.0; m.rows * n.cols];
-            for i in 0..m.rows {
-                for j in 0..n.cols {
-                    let mut s = 0.0;
-                    for k in 0..m.cols {
-                        s += m.get(i, k) * n.get(k, j);
-                    }
-                    data[i * n.cols + j] = s;
-                }
-            }
-            return Ok(Value::Mat(Matrix { rows: m.rows, cols: n.cols, data, dims, imag: None, range: false }));
+            let product = &dense_real(m) * &dense_real(n);
+            return Ok(Value::Mat(Matrix::real(m.rows,n.cols,real_data(product.as_ref()),dims)));
         }
     }
     if a.is_complex() || b.is_complex() {
@@ -1528,81 +1516,37 @@ fn div(a: &Value, b: &Value) -> Result<Value, String> {
     }
 }
 
-fn pivot(a: &[f64], n: usize, c: usize) -> usize {
-    (c..n)
-        .max_by(|&x, &y| {
-            a[x * n + c].abs().partial_cmp(&a[y * n + c].abs()).unwrap_or(std::cmp::Ordering::Equal)
-        })
-        .unwrap_or(c)
+
+
+
+fn dense_real(m: &Matrix) -> faer::Mat<f64> {
+    faer::Mat::from_fn(m.rows, m.cols, |i,j| m.get(i,j))
+}
+fn dense(m: &Matrix) -> faer::Mat<num_complex::Complex64> {
+    faer::Mat::from_fn(m.rows, m.cols, |i,j| {
+        let z=m.at(i*m.cols+j); num_complex::Complex64::new(z.re,z.im)
+    })
+}
+fn from_dense(a: faer::MatRef<'_, num_complex::Complex64>, dims: Dims) -> Matrix {
+    Matrix::from_complex(a.nrows(), a.ncols(), (0..a.nrows()).flat_map(|i| (0..a.ncols()).map(move |j| Complex::new(a[(i,j)].re,a[(i,j)].im))), dims, false)
+}
+fn real_data(a: faer::MatRef<'_, f64>) -> Vec<f64> {
+    (0..a.nrows()).flat_map(|i| (0..a.ncols()).map(move |j| a[(i,j)])).collect()
+}
+fn dense_solve(a: &Matrix, b: &Matrix) -> Result<Matrix,String> {
+    let lu=dense(a).partial_piv_lu();
+    if (0..a.rows).any(|i| lu.U()[(i,i)].norm()<1e-300) { return Err("matrix is singular".into()); }
+    Ok(from_dense(lu.solve(dense(b)).as_ref(),dims_add(&b.dims,&a.dims,-1.0)))
 }
 
 fn invert(m: &Matrix) -> Result<Matrix, String> {
-    if m.is_complex() {
-        return complex_elimination(m, true).map(|(_, inverse)| inverse.unwrap());
-    }
-    if m.rows != m.cols {
-        return Err("only square matrices can be inverted".into());
-    }
-    let n = m.rows;
-    let mut a = m.data.clone();
-    let mut inv = vec![0.0; n * n];
-    for i in 0..n {
-        inv[i * n + i] = 1.0;
-    }
-    for c in 0..n {
-        let piv = pivot(&a, n, c);
-        if a[piv * n + c].abs() < 1e-300 {
-            return Err("matrix is singular".into());
-        }
-        for k in 0..n {
-            a.swap(c * n + k, piv * n + k);
-            inv.swap(c * n + k, piv * n + k);
-        }
-        let p = a[c * n + c];
-        for k in 0..n {
-            a[c * n + k] /= p;
-            inv[c * n + k] /= p;
-        }
-        for r in 0..n {
-            if r != c {
-                let f = a[r * n + c];
-                for k in 0..n {
-                    a[r * n + k] -= f * a[c * n + k];
-                    inv[r * n + k] -= f * inv[c * n + k];
-                }
-            }
-        }
-    }
-    Ok(Matrix { rows: n, cols: n, data: inv, dims: dims_scale(&m.dims, -1.0), imag: None, range: false })
+    if m.rows != m.cols { return Err("only square matrices can be inverted".into()); }
+    dense_solve(m, &Matrix::real(m.rows,m.cols,identity_data(m.rows),NODIM))
 }
 
 fn det(m: &Matrix) -> Result<f64, String> {
-    if m.rows != m.cols {
-        return Err("determinant needs a square matrix".into());
-    }
-    let n = m.rows;
-    let mut a = m.data.clone();
-    let mut det = 1.0;
-    for c in 0..n {
-        let piv = pivot(&a, n, c);
-        if a[piv * n + c] == 0.0 {
-            return Ok(0.0);
-        }
-        if piv != c {
-            for k in 0..n {
-                a.swap(c * n + k, piv * n + k);
-            }
-            det = -det;
-        }
-        det *= a[c * n + c];
-        for r in c + 1..n {
-            let f = a[r * n + c] / a[c * n + c];
-            for k in c..n {
-                a[r * n + k] -= f * a[c * n + k];
-            }
-        }
-    }
-    Ok(det)
+    if m.rows != m.cols { return Err("determinant needs a square matrix".into()); }
+    Ok(dense_real(m).determinant())
 }
 
 fn transpose(m: &Matrix) -> Matrix {
@@ -1656,59 +1600,14 @@ fn pow(a: &Value, b: &Value) -> Result<Value, String> {
     map_complex(a, dims, |x| x.pow(e))
 }
 
-// Partial-pivot elimination for complex matrices. The real path keeps its
-// existing determinant and inverse routines.
-fn complex_elimination(m: &Matrix, invert: bool) -> Result<(Complex, Option<Matrix>), String> {
-    if m.rows != m.cols {
-        return Err("expected a square matrix".into());
-    }
-    let n = m.rows;
-    let mut a: Vec<_> = m.complex_values().collect();
-    let mut inverse: Vec<_> = if invert {
-        identity_data(n).into_iter().map(|x| Complex::new(x, 0.0)).collect()
-    } else {
-        Vec::new()
-    };
-    let mut det = Complex::ONE;
-    for i in 0..n {
-        let pivot = (i..n).max_by(|&u, &v| a[u * n + i].abs().total_cmp(&a[v * n + i].abs())).unwrap();
-        let diagonal = a[pivot * n + i];
-        if diagonal.abs() == 0.0 {
-            return if invert { Err("singular matrix".into()) } else { Ok((Complex::default(), None)) };
-        }
-        det = det * if pivot == i { diagonal } else { -diagonal };
-        for col in 0..n {
-            a.swap(i * n + col, pivot * n + col);
-            if invert {
-                inverse.swap(i * n + col, pivot * n + col);
-                inverse[i * n + col] = inverse[i * n + col] / diagonal;
-            }
-            a[i * n + col] = a[i * n + col] / diagonal;
-        }
-        for row in if invert { 0..n } else { i + 1..n } {
-            if row == i {
-                continue;
-            }
-            let factor = a[row * n + i];
-            for col in 0..n {
-                a[row * n + col] = a[row * n + col] - factor * a[i * n + col];
-                if invert {
-                    inverse[row * n + col] = inverse[row * n + col] - factor * inverse[i * n + col];
-                }
-            }
-        }
-    }
-    let inverse = invert.then(|| Matrix::from_complex(n, n, inverse, dims_scale(&m.dims, -1.0), false));
-    Ok((det, inverse))
-}
+
+
 
 fn determinant(m: &Matrix) -> Result<Value, String> {
-    let dims = dims_scale(&m.dims, m.rows as f64);
-    if m.is_complex() {
-        Ok(Value::from_complex(complex_elimination(m, false)?.0, dims))
-    } else {
-        Ok(Value::Num(det(m)?, dims))
-    }
+    if m.rows != m.cols { return Err("determinant needs a square matrix".into()); }
+    if !m.is_complex() { return Ok(Value::Num(det(m)?,dims_scale(&m.dims,m.rows as f64))); }
+    let z=dense(m).determinant();
+    Ok(Value::from_complex(Complex::new(z.re,z.im),dims_scale(&m.dims,m.rows as f64)))
 }
 
 fn factorial(n: f64) -> f64 {
@@ -3061,7 +2960,7 @@ fn call(name: &str, args: &[Expr], env: &Env) -> Result<Value, String> {
         return Err(format!("{name} expects numeric arguments"));
     }
     if vals.iter().any(Value::is_complex) && !matches!(
-        name, "rows" | "cols" | "length" | "last" | "transpose" | "det" | "inv" | "norm" | "norme" | "tr" | "SIUnitsOf"
+        name, "rows" | "cols" | "length" | "last" | "transpose" | "det" | "inv" | "norm" | "norme" | "tr" | "SIUnitsOf" | "lsolve" | "eigenvals" | "eigenvecs" | "lu" | "qr" | "cholesky" | "svd" | "svds" | "geninv" | "cond2" | "norm2" | "diag"
     ) {
         return Err(format!("{name} requires real numeric arguments"));
     }
@@ -3621,6 +3520,14 @@ fn call(name: &str, args: &[Expr], env: &Env) -> Result<Value, String> {
         "diag" => {
             need(1)?;
             let m = mat(&vals[0]);
+            if m.is_complex() {
+                let a=dense(&m);
+                let d=if m.rows==1 || m.cols==1 {
+                    let n=m.data.len();
+                    faer::Mat::from_fn(n,n,|i,j| if i==j {let z=m.at(i); num_complex::Complex64::new(z.re,z.im)} else {num_complex::Complex64::new(0.0,0.0)})
+                } else {faer::Mat::from_fn(m.rows.min(m.cols),1,|i,_| a[(i,i)])};
+                return Ok(Value::Mat(from_dense(d.as_ref(),m.dims)));
+            }
             if m.rows == 1 || m.cols == 1 {
                 let n = m.data.len();
                 let mut data = vec![0.0; n * n];
@@ -3662,15 +3569,7 @@ fn call(name: &str, args: &[Expr], env: &Env) -> Result<Value, String> {
             if b.rows != a.rows {
                 return Err("lsolve requires b to have the same number of rows as A".into());
             }
-            let data = solve_linear_sys(&a.data, &b.data, a.rows, b.cols)?;
-            Ok(Value::Mat(Matrix {
-                rows: a.rows,
-                cols: b.cols,
-                data,
-                dims: dims_add(&b.dims, &a.dims, -1.0),
-                imag: None,
-                range: false,
-            }))
+            Ok(Value::Mat(dense_solve(&a,&b)?))
         }
         "polyroots" => {
             need(1)?;
@@ -3748,7 +3647,7 @@ fn call(name: &str, args: &[Expr], env: &Env) -> Result<Value, String> {
             Ok(Value::Num(v, m.dims))
         }
         "lu" | "qr" | "cholesky" | "eigenvals" | "eigenvecs" | "rank" | "rref"
-        | "cond1" | "cond2" | "conde" | "condi" | "geninv" => {
+        | "cond1" | "cond2" | "conde" | "condi" | "geninv" | "svd" | "svds" => {
             need(1)?;
             matrix_algorithm(name, mat(&vals[0]))
         }
@@ -4142,298 +4041,6 @@ fn matrix_rref(data: &mut [f64], rows: usize, cols: usize, tol: f64) -> usize {
     rank
 }
 
-fn matrix_lu(mut u: Vec<f64>, n: usize) -> Vec<f64> {
-    let mut p = identity_data(n);
-    let mut l = identity_data(n);
-    for i in 0..n {
-        let r = pivot(&u, n, i);
-        for j in 0..n {
-            u.swap(i * n + j, r * n + j);
-            p.swap(i * n + j, r * n + j);
-        }
-        for j in 0..i {
-            l.swap(i * n + j, r * n + j);
-        }
-        let diag = u[i * n + i];
-        if diag == 0.0 {
-            continue;
-        }
-        for row in i + 1..n {
-            let factor = u[row * n + i] / diag;
-            l[row * n + i] = factor;
-            u[row * n + i] = 0.0;
-            for col in i + 1..n {
-                u[row * n + col] -= factor * u[i * n + col];
-            }
-        }
-    }
-    let mut result = Vec::with_capacity(n * 3 * n);
-    for row in 0..n {
-        let slice = row * n..(row + 1) * n;
-        result.extend_from_slice(&p[slice.clone()]);
-        result.extend_from_slice(&l[slice.clone()]);
-        result.extend_from_slice(&u[slice]);
-    }
-    result
-}
-
-fn symmetric(data: &[f64], n: usize, tol: f64) -> bool {
-    (0..n).all(|i| (0..i).all(|j| (data[i * n + j] - data[j * n + i]).abs() <= tol))
-}
-
-fn matrix_cholesky(data: &[f64], n: usize, tol: f64) -> Result<Vec<f64>, String> {
-    if !symmetric(data, n, tol) {
-        return Err("cholesky requires a symmetric matrix".into());
-    }
-    let mut l = vec![0.0; n * n];
-    for i in 0..n {
-        for j in 0..=i {
-            let dot = (0..j).map(|k| l[i * n + k] * l[j * n + k]).sum::<f64>();
-            let residual = data[i * n + j] - dot;
-            l[i * n + j] = if i == j {
-                if residual <= 0.0 {
-                    return Err("cholesky requires a positive definite matrix".into());
-                }
-                residual.sqrt()
-            } else {
-                residual / l[j * n + j]
-            };
-        }
-    }
-    Ok(l)
-}
-
-fn jacobi_rotation(tau: f64) -> (f64, f64) {
-    let tangent = (1.0 / (tau.abs() + tau.hypot(1.0))).copysign(tau);
-    let cos = 1.0 / tangent.hypot(1.0);
-    (cos, cos * tangent)
-}
-
-fn rotate_columns(data: &mut [f64], cols: usize, p: usize, q: usize, cos: f64, sin: f64) {
-    for row in data.chunks_exact_mut(cols) {
-        let (x, y) = (row[p], row[q]);
-        row[p] = cos * x - sin * y;
-        row[q] = sin * x + cos * y;
-    }
-}
-
-fn symmetric_eigen(mut a: Vec<f64>, n: usize, tol: f64) -> Result<(Vec<f64>, Vec<f64>), String> {
-    let mut vectors = identity_data(n);
-    for _ in 0..100 {
-        let mut rotated = false;
-        for p in 0..n {
-            for q in p + 1..n {
-                let off = a[p * n + q];
-                if off.abs() <= tol {
-                    continue;
-                }
-                rotated = true;
-                let (cos, sin) = jacobi_rotation((a[q * n + q] - a[p * n + p]) / (2.0 * off));
-                rotate_columns(&mut a, n, p, q, cos, sin);
-                for k in 0..n {
-                    let (x, y) = (a[p * n + k], a[q * n + k]);
-                    a[p * n + k] = cos * x - sin * y;
-                    a[q * n + k] = sin * x + cos * y;
-                }
-                a[p * n + q] = 0.0;
-                a[q * n + p] = 0.0;
-                rotate_columns(&mut vectors, n, p, q, cos, sin);
-            }
-        }
-        if !rotated {
-            let values = (0..n).map(|i| a[i * n + i]).collect();
-            return Ok((values, vectors));
-        }
-    }
-    Err("symmetric eigendecomposition did not converge".into())
-}
-
-fn eigenvalues_2x2(a: f64, b: f64, c: f64, d: f64) -> (f64, f64) {
-    let midpoint = 0.5 * (a + d);
-    let half_diff = 0.5 * (a - d);
-    (midpoint, half_diff.mul_add(half_diff, b * c))
-}
-
-fn qr_double_shift(a: &mut [f64], stride: usize, n: usize, center: f64, discriminant: f64) {
-    // QR of (A - center·I)^2 - discriminant·I applies both conjugate shifts
-    // in real arithmetic. Accumulate Q and then apply the similarity to A.
-    let b = |i, j| a[i * stride + j] - if i == j { center } else { 0.0 };
-    let mut polynomial = vec![0.0; n * n];
-    for i in 0..n {
-        for j in i.saturating_sub(2)..n {
-            polynomial[i * n + j] = (i.saturating_sub(1)..(j + 2).min(n))
-                .map(|k| b(i, k) * b(k, j)).sum::<f64>() - if i == j { discriminant } else { 0.0 };
-        }
-    }
-    let mut qt = identity_data(n);
-    householder_reduce(&mut polynomial, n, n, &mut qt, n);
-    let mut aq = vec![0.0; n * n];
-    for i in 0..n {
-        for j in 0..n {
-            aq[i * n + j] = (i.saturating_sub(1)..n).map(|k| a[i * stride + k] * qt[j * n + k]).sum();
-        }
-    }
-    for i in 0..n {
-        for j in i.saturating_sub(1)..n {
-            a[i * stride + j] = (0..n).map(|k| qt[i * n + k] * aq[k * n + j]).sum();
-        }
-    }
-}
-
-fn real_qr_eigenvalues(mut a: Vec<f64>, n: usize, tol: f64) -> Result<Vec<Complex>, String> {
-    // Householder similarity transforms reduce to Hessenberg form.
-    for col in 0..n.saturating_sub(2) {
-        let start = col + 1;
-        let Some(u) = householder((start..n).map(|r| a[r * n + col]).collect()) else { continue };
-        reflect_columns(&mut a, n, start, col, &u);
-        for row in a.chunks_exact_mut(n) {
-            let twice_dot = 2.0 * row[start..].iter().zip(&u).map(|(x, y)| x * y).sum::<f64>();
-            for (entry, &v) in row[start..].iter_mut().zip(&u) {
-                *entry -= twice_dot * v;
-            }
-        }
-        for row in start + 1..n {
-            a[row * n + col] = 0.0;
-        }
-    }
-    let mut values = Vec::with_capacity(n);
-    let mut end = n;
-    let mut iterations = 0;
-    while end > 0 {
-        let last = end - 1;
-        if last == 0 || a[last * n + last - 1].abs() <= tol {
-            values.push(Complex::new(a[last * n + last], 0.0));
-            end -= 1;
-            iterations = 0;
-            continue;
-        }
-        let prev = last - 1;
-        let d = a[last * n + last];
-        let (mid, discriminant) = eigenvalues_2x2(a[prev * n + prev], a[prev * n + last], a[last * n + prev], d);
-        if prev == 0 || a[prev * n + prev - 1].abs() <= tol {
-            if discriminant < 0.0 {
-                let gap = (-discriminant).sqrt();
-                values.extend([Complex::new(mid, -gap), Complex::new(mid, gap)]);
-            } else {
-                let gap = discriminant.sqrt();
-                values.extend([Complex::new(mid - gap, 0.0), Complex::new(mid + gap, 0.0)]);
-            }
-            end -= 2;
-            iterations = 0;
-            continue;
-        }
-        iterations += 1;
-        if iterations > 1500 {
-            return Err("QR eigenvalue iteration did not converge".into());
-        }
-        if discriminant < 0.0 && iterations % 32 != 0 {
-            qr_double_shift(&mut a, n, end, mid, discriminant);
-            continue;
-        }
-        // Wilkinson shift: choose the real eigenvalue of the trailing 2×2
-        // nearest to its last diagonal entry. Break occasional shift cycles.
-        let shift = if iterations % 32 == 0 {
-            d + a[last * n + prev].abs()
-        } else {
-            mid + discriminant.sqrt().copysign(d - mid)
-        };
-        let mut r = Vec::with_capacity(end * end);
-        for i in 0..end {
-            r.extend_from_slice(&a[i * n..i * n + end]);
-            r[i * end + i] -= shift;
-        }
-        let mut qt = identity_data(end);
-        householder_reduce(&mut r, end, end, &mut qt, end);
-        for i in 0..end {
-            for j in i.saturating_sub(1)..end {
-                a[i * n + j] = (i..end).map(|k| r[i * end + k] * qt[j * end + k]).sum::<f64>()
-                    + if i == j { shift } else { 0.0 };
-            }
-        }
-    }
-    Ok(values)
-}
-
-fn inverse_eigenvectors(a: &[f64], n: usize, values: &[f64], tol: f64) -> Result<Vec<f64>, String> {
-    let mut output = vec![0.0; n * n];
-    for (col, &lambda) in values.iter().enumerate() {
-        let mut shifted = a.to_vec();
-        let delta = tol.sqrt().max(1e-10);
-        for i in 0..n {
-            shifted[i * n + i] -= lambda + delta;
-        }
-        let mut best = None;
-        for seed in 0..n {
-            let mut v = vec![0.0; n];
-            v[(seed + col) % n] = 1.0;
-            let mut residual = f64::INFINITY;
-            for _ in 0..32 {
-                v = solve_linear_sys(&shifted, &v, n, 1)?;
-                let norm = euclidean(v.iter().copied());
-                if norm == 0.0 || !norm.is_finite() {
-                    break;
-                }
-                for value in &mut v {
-                    *value /= norm;
-                }
-                residual = euclidean(a.chunks_exact(n).zip(&v).map(|(row, &vi)| {
-                    row.iter().zip(&v).map(|(a, x)| a * x).sum::<f64>() - lambda * vi
-                }));
-                if residual <= tol * 16.0 {
-                    break;
-                }
-            }
-            if best.as_ref().is_none_or(|(error, _)| residual < *error) {
-                best = Some((residual, v));
-            }
-            if residual <= tol * 16.0 {
-                break;
-            }
-        }
-        let (residual, v) = best.unwrap();
-        if residual > 1e-6 {
-            return Err("inverse eigenvector iteration did not converge".into());
-        }
-        for i in 0..n {
-            output[i * n + col] = v[i];
-        }
-    }
-    Ok(output)
-}
-
-// One-sided Jacobi SVD. The transformed columns are orthogonal with
-// lengths equal to the singular values; v accumulates right rotations.
-fn jacobi_svd(a: &mut [f64], rows: usize, cols: usize) -> Result<(Vec<f64>, Vec<f64>), String> {
-    let mut v = identity_data(cols);
-    let tol = f64::EPSILON * rows.max(cols) as f64;
-    for _ in 0..100 {
-        let mut rotated = false;
-        for p in 0..cols {
-            for q in p + 1..cols {
-                let (mut aa, mut bb, mut ab) = (0.0, 0.0, 0.0);
-                for row in a.chunks_exact(cols) {
-                    let (x, y) = (row[p], row[q]);
-                    aa += x * x;
-                    bb += y * y;
-                    ab += x * y;
-                }
-                if ab.abs() <= tol * aa.sqrt() * bb.sqrt() {
-                    continue;
-                }
-                rotated = true;
-                let (cos, sin) = jacobi_rotation((bb - aa) / (2.0 * ab));
-                rotate_columns(a, cols, p, q, cos, sin);
-                rotate_columns(&mut v, cols, p, q, cos, sin);
-            }
-        }
-        if !rotated {
-            let singular = (0..cols).map(|c| euclidean(a.chunks_exact(cols).map(|r| r[c]))).collect();
-            return Ok((singular, v));
-        }
-    }
-    Err("singular value decomposition did not converge".into())
-}
-
 fn matrix_norm(data: &[f64], rows: usize, cols: usize, name: &str) -> f64 {
     match name {
         "conde" => euclidean(data.iter().copied()),
@@ -4443,109 +4050,67 @@ fn matrix_norm(data: &[f64], rows: usize, cols: usize, name: &str) -> f64 {
 }
 
 fn matrix_algorithm(name: &str, m: Matrix) -> Result<Value, String> {
-    let (rows, cols) = (m.rows, m.cols);
-    if rows == 0 || cols == 0 || !m.data.iter().all(|v| v.is_finite()) {
+    let (rows,cols)=(m.rows,m.cols);
+    if rows==0 || cols==0 || !m.complex_values().all(|z| z.re.is_finite() && z.im.is_finite()) {
         return Err(format!("{name} requires a nonempty finite matrix"));
     }
-    if matches!(name, "lu" | "cholesky" | "eigenvals" | "eigenvecs") && rows != cols {
-        return Err(format!("{name} requires a square matrix"));
-    }
-    let result = |rows, cols, data, dims| Ok(Value::Mat(Matrix { rows, cols, data, dims, imag: None, range: false }));
-    let max = m.data.iter().map(|v| v.abs()).fold(0.0, f64::max);
-    let scale = if max == 0.0 { 1.0 } else { max };
-    let tol = f64::EPSILON * rows.max(cols) as f64 * 8.0;
+    if matches!(name,"lu"|"cholesky"|"eigenvals"|"eigenvecs") && rows!=cols { return Err(format!("{name} requires a square matrix")); }
+    if matches!(name,"lu"|"qr"|"svd") && !is_dimless(&m.dims) { return Err(format!("{name} requires a dimensionless matrix to combine the factors")); }
+    let a=dense(&m);
+    let output=|a: faer::Mat<num_complex::Complex64>,d| Ok(Value::Mat(from_dense(a.as_ref(),d)));
     match name {
-        "lu" | "qr" if !is_dimless(&m.dims) => {
-            Err(format!("{name} requires a dimensionless matrix to combine the factors"))
+        "rank"|"rref" => {
+            if m.is_complex() { return Err(format!("{name} requires a real matrix")); }
+            let scale=m.data.iter().map(|x| x.abs()).fold(0.0,f64::max);
+            let scale=if scale==0.0 {1.0} else {scale};
+            let mut data:Vec<_>=m.data.iter().map(|x| x/scale).collect();
+            let rank=matrix_rref(&mut data,rows,cols,f64::EPSILON*rows.max(cols) as f64*8.0);
+            if name=="rank" { Ok(Value::num(rank as f64)) } else { Ok(Value::Mat(Matrix::real(rows,cols,data,NODIM))) }
         }
-        "lu" => result(rows, 3 * cols, matrix_lu(m.data, rows), NODIM),
+        "lu" => {
+            let lu=a.partial_piv_lu();
+            let (p,_)=lu.P().arrays();
+            output(faer::Mat::from_fn(rows,3*cols,|i,j| {
+                if j<cols { num_complex::Complex64::new(if p[i]==j {1.0} else {0.0},0.0) }
+                else if j<2*cols { lu.L()[(i,j-cols)] } else { lu.U()[(i,j-2*cols)] }
+            }),NODIM)
+        }
         "qr" => {
-            let mut r = m.data;
-            let mut qt = identity_data(rows);
-            householder_reduce(&mut r, rows, cols, &mut qt, rows);
-            let mut data = Vec::with_capacity(rows * (rows + cols));
-            for i in 0..rows {
-                data.extend((0..rows).map(|j| qt[j * rows + i]));
-                data.extend_from_slice(&r[i * cols..(i + 1) * cols]);
-            }
-            result(rows, rows + cols, data, NODIM)
+            let qr=a.qr(); let q=qr.compute_Q(); let r=qr.R();
+            output(faer::Mat::from_fn(rows,rows+cols,|i,j| if j<rows {q[(i,j)]} else if i<r.nrows() {r[(i,j-rows)]} else {num_complex::Complex64::new(0.0,0.0)}),NODIM)
         }
         "cholesky" => {
-            let data = matrix_cholesky(&m.data, rows, tol * scale)?;
-            result(rows, cols, data, dims_scale(&m.dims, 0.5))
+            let tol=f64::EPSILON*rows as f64*8.0*a.norm_max();
+            if (0..rows).any(|i| (0..rows).any(|j| (a[(i,j)]-a[(j,i)].conj()).norm()>tol)) { return Err("cholesky requires a symmetric matrix".into()); }
+            let c=a.llt(faer::Side::Lower).map_err(|_| "cholesky requires a positive definite matrix")?;
+            output(c.L().to_owned(),dims_scale(&m.dims,0.5))
         }
-        "rank" | "rref" => {
-            let mut data: Vec<_> = m.data.iter().map(|v| v / scale).collect();
-            let rank = matrix_rref(&mut data, rows, cols, tol);
-            if name == "rank" { Ok(Value::num(rank as f64)) } else { result(rows, cols, data, NODIM) }
-        }
-        "eigenvals" | "eigenvecs" => {
-            let normalized: Vec<_> = m.data.iter().map(|v| v / scale).collect();
-            let (values, vectors) = if symmetric(&normalized, rows, tol) {
-                let (values, vectors) = symmetric_eigen(normalized, rows, tol)?;
-                (values.into_iter().map(|x| Complex::new(x, 0.0)).collect(), Some(vectors))
-            } else {
-                let values = real_qr_eigenvalues(normalized.clone(), rows, tol)?;
-                let vectors = if name == "eigenvecs" {
-                    if values.iter().any(|z| z.im != 0.0) {
-                        return Err("eigenvecs requires real eigenvalues".into());
-                    }
-                    let real: Vec<_> = values.iter().map(|z| z.re).collect();
-                    Some(inverse_eigenvectors(&normalized, rows, &real, tol)?)
-                } else {
-                    None
-                };
-                (values, vectors)
-            };
-            let mut order: Vec<_> = (0..rows).collect();
-            order.sort_by(|&a, &b| values[a].re.total_cmp(&values[b].re).then(values[a].im.total_cmp(&values[b].im)));
-            if name == "eigenvals" {
-                let values = order.into_iter().map(|i| values[i].scale(scale));
-                return Ok(Value::Mat(Matrix::from_complex(rows, 1, values, m.dims, false)));
-            }
-            let vectors = vectors.unwrap();
-            let data = vectors.chunks_exact(cols).flat_map(|r| order.iter().map(move |&i| r[i])).collect();
-            result(rows, cols, data, NODIM)
+        "eigenvals"|"eigenvecs" => {
+            let e=a.eigen().map_err(|_| "eigenvalue decomposition did not converge")?;
+            let clean=|x:f64| if (x-x.round()).abs()<=32.0*f64::EPSILON*a.norm_max() {if x.round()==0.0 {0.0} else {x.round()}} else {x};
+            let values:Vec<_>=(0..rows).map(|i| num_complex::Complex64::new(clean(e.S()[i].re),clean(e.S()[i].im))).collect();
+            let mut order:Vec<_>=(0..rows).collect();
+            order.sort_by(|&i,&j| values[i].re.total_cmp(&values[j].re).then(values[i].im.total_cmp(&values[j].im)));
+            if name=="eigenvals" {
+                output(faer::Mat::from_fn(rows,1,|i,_| values[order[i]]),m.dims)
+            } else { output(faer::Mat::from_fn(rows,cols,|i,j| e.U()[(i,order[j])]),NODIM) }
         }
         _ => {
-            let transposed = cols > rows;
-            let a = if transposed { transpose(&m) } else { m.clone() };
-            let mut rotated: Vec<_> = a.data.iter().map(|v| v / scale).collect();
-            let (sigma, v) = jacobi_svd(&mut rotated, a.rows, a.cols)?;
-            let max_sigma = sigma.iter().copied().fold(0.0, f64::max);
-            let cutoff = tol * max_sigma;
-            let min_sigma = sigma.iter().copied().fold(f64::INFINITY, f64::min);
-            if name != "geninv" && min_sigma <= cutoff {
-                return Ok(Value::num(f64::INFINITY));
+            let svd=a.thin_svd().map_err(|_| "singular value decomposition did not converge")?;
+            let k=rows.min(cols);
+            let sigma:Vec<_>=(0..k).map(|i| svd.S()[i].re).collect();
+            if name=="svds" { return Ok(Value::Mat(Matrix::real(k,1,sigma,m.dims))); }
+            if name=="svd" {
+                return output(faer::Mat::from_fn(rows+k+cols,k,|i,j| {
+                    if i<rows {svd.U()[(i,j)]} else if i<rows+k {if i-rows==j {svd.S()[j]} else {num_complex::Complex64::new(0.0,0.0)}} else {svd.V()[(i-rows-k,j)]}
+                }),NODIM);
             }
-            if name == "cond2" {
-                return Ok(Value::num(max_sigma / min_sigma));
-            }
-            let mut inverse = Matrix {
-                rows: a.cols, cols: a.rows, data: vec![0.0; rows * cols],
-                dims: dims_scale(&m.dims, -1.0), imag: None, range: false,
-            };
-            for (k, &s) in sigma.iter().enumerate() {
-                if s <= cutoff {
-                    continue;
-                }
-                for j in 0..a.cols {
-                    for i in 0..a.rows {
-                        inverse.data[j * a.rows + i] += v[j * a.cols + k] * (rotated[i * a.cols + k] / s) / s;
-                    }
-                }
-            }
-            if transposed {
-                inverse = transpose(&inverse);
-            }
-            if name == "geninv" {
-                for entry in &mut inverse.data { *entry /= scale; }
-                Ok(Value::Mat(inverse))
-            } else {
-                let normalized: Vec<_> = m.data.iter().map(|v| v / scale).collect();
-                Ok(Value::num(matrix_norm(&normalized, rows, cols, name)
-                    * matrix_norm(&inverse.data, cols, rows, name)))
-            }
+            let singular=sigma[k-1]<=f64::EPSILON*rows.max(cols) as f64*8.0*sigma[0];
+            if name!="geninv" && singular { return Ok(Value::num(f64::INFINITY)); }
+            if name=="cond2" { return Ok(Value::num(sigma[0]/sigma[k-1])); }
+            let inverse=svd.pseudoinverse();
+            if name=="geninv" { output(inverse,dims_scale(&m.dims,-1.0)) }
+            else { Ok(Value::num(matrix_norm(&m.data,rows,cols,name)*matrix_norm(&from_dense(inverse.as_ref(),NODIM).data,cols,rows,name))) }
         }
     }
 }
@@ -4721,122 +4286,21 @@ fn lcm_u64(a: u64, b: u64) -> u64 {
     if a == 0 || b == 0 { 0 } else { (a / gcd_u64(a, b)) * b }
 }
 
-/// Gaussian elimination with partial pivoting for `A X = B` (`A` is `n × n`, `B` is `n × m_cols`).
+/// Faer partial-pivot LU solve for `A X = B` (`A` is `n × n`, `B` is `n × m_cols`).
 fn solve_linear_sys(a: &[f64], b: &[f64], n: usize, m_cols: usize) -> Result<Vec<f64>, String> {
-    let mut lu = a.to_vec();
-    let mut rhs = b.to_vec();
-    for c in 0..n {
-        let piv = pivot(&lu, n, c);
-        if lu[piv * n + c].abs() < 1e-300 {
-            return Err("matrix is singular".into());
-        }
-        if piv != c {
-            for k in c..n {
-                lu.swap(c * n + k, piv * n + k);
-            }
-            for j in 0..m_cols {
-                rhs.swap(c * m_cols + j, piv * m_cols + j);
-            }
-        }
-        let diag = lu[c * n + c];
-        for r in (c + 1)..n {
-            let f = lu[r * n + c] / diag;
-            lu[r * n + c] = 0.0;
-            for k in (c + 1)..n {
-                lu[r * n + k] -= f * lu[c * n + k];
-            }
-            for j in 0..m_cols {
-                rhs[r * m_cols + j] -= f * rhs[c * m_cols + j];
-            }
-        }
-    }
-    let mut x = vec![0.0; n * m_cols];
-    for r in (0..n).rev() {
-        let diag = lu[r * n + r];
-        for j in 0..m_cols {
-            let mut s = rhs[r * m_cols + j];
-            for k in (r + 1)..n {
-                s -= lu[r * n + k] * x[k * m_cols + j];
-            }
-            x[r * m_cols + j] = s / diag;
-        }
-    }
-    Ok(x)
+    let lu=faer::Mat::from_fn(n,n,|i,j| a[i*n+j]).partial_piv_lu();
+    if (0..n).any(|i| lu.U()[(i,i)].abs()<1e-300) { return Err("matrix is singular".into()); }
+    Ok(real_data(lu.solve(faer::Mat::from_fn(n,m_cols,|i,j| b[i*m_cols+j])).as_ref()))
 }
 
-/// Spectral norm `norm2(M)` = largest singular value via Jacobi eigenvalues of `M^T M` (or `M M^T`).
+/// Spectral norm: largest singular value, without forming a Gram matrix.
 fn spectral_norm(m: &Matrix) -> f64 {
-    let (n, sym) = if m.rows >= m.cols {
-        let n = m.cols;
-        let mut s = vec![0.0; n * n];
-        for i in 0..n {
-            for j in i..n {
-                let v: f64 = (0..m.rows).map(|r| m.get(r, i) * m.get(r, j)).sum();
-                s[i * n + j] = v;
-                s[j * n + i] = v;
-            }
-        }
-        (n, s)
+    if m.rows.min(m.cols)==0 { return 0.0; }
+    if m.is_complex() {
+        dense(m).singular_values().map(|s| s[0]).unwrap_or(f64::NAN)
     } else {
-        let n = m.rows;
-        let mut s = vec![0.0; n * n];
-        for i in 0..n {
-            for j in i..n {
-                let v: f64 = (0..m.cols).map(|c| m.get(i, c) * m.get(j, c)).sum();
-                s[i * n + j] = v;
-                s[j * n + i] = v;
-            }
-        }
-        (n, s)
-    };
-    if n == 0 {
-        return 0.0;
+        dense_real(m).singular_values().map(|s| s[0]).unwrap_or(f64::NAN)
     }
-    if n == 1 {
-        return sym[0].max(0.0).sqrt();
-    }
-    let mut a = sym;
-    for _ in 0..(50 * n * n) {
-        let mut p = 0;
-        let mut q = 1;
-        let mut max_off = 0.0;
-        for i in 0..n {
-            for j in (i + 1)..n {
-                let v = a[i * n + j].abs();
-                if v > max_off {
-                    max_off = v;
-                    p = i;
-                    q = j;
-                }
-            }
-        }
-        if max_off < 1e-15 {
-            break;
-        }
-        let app = a[p * n + p];
-        let aqq = a[q * n + q];
-        let apq = a[p * n + q];
-        let tau = (aqq - app) / (2.0 * apq);
-        let t = if tau >= 0.0 { 1.0 / (tau + (1.0 + tau * tau).sqrt()) } else { -1.0 / (-tau + (1.0 + tau * tau).sqrt()) };
-        let c = 1.0 / (1.0 + t * t).sqrt();
-        let s = t * c;
-        a[p * n + p] = app - t * apq;
-        a[q * n + q] = aqq + t * apq;
-        a[p * n + q] = 0.0;
-        a[q * n + p] = 0.0;
-        for r in 0..n {
-            if r != p && r != q {
-                let arp = a[r * n + p];
-                let arq = a[r * n + q];
-                a[r * n + p] = c * arp - s * arq;
-                a[p * n + r] = a[r * n + p];
-                a[r * n + q] = s * arp + c * arq;
-                a[q * n + r] = a[r * n + q];
-            }
-        }
-    }
-    let max_eig = (0..n).map(|i| a[i * n + i]).fold(0.0f64, f64::max);
-    max_eig.max(0.0).sqrt()
 }
 
 /// Real polynomial roots for `c[0] + c[1]*x + ... + c[n]*x^n = 0`.
@@ -5653,6 +5117,41 @@ mod tests {
     }
 
     #[test]
+    fn faer_singular_values_and_norm() {
+        assert_column(&["svds([3, 0; 0, 4; 0, 0])"], &[4.0, 3.0]);
+        assert_close(run(&["norm2([3, 0; 0, 4; 0, 0])"]).scalar().unwrap(),4.0);
+        assert_close(run(&["norm2([1e200, 0; 0, 1e-200])"]).scalar().unwrap()/1e200,1.0);
+        assert_column(&["svds([0, 0; 0, 0])"], &[0.0,0.0]);
+    }
+
+    #[test]
+    fn faer_svd_reconstructs_rectangular_and_complex() {
+        for (expr,m,n) in [("[1, 2; 3, 4; 5, 6]",3,2),("[1, 2, 3; 4, 5, 6]",2,3),("[1+1i, 2; 0, 3-1i]",2,2)] {
+            let a=match run(&[expr]) {Value::Mat(m)=>m,_=>panic!()};
+            let b=match matrix_algorithm("svd",a.clone()).unwrap() {Value::Mat(m)=>dense(&m),_=>panic!()};
+            let k=m.min(n);
+            let u=b.as_ref().submatrix(0,0,m,k);
+            let sigma=b.as_ref().submatrix(m,0,k,k);
+            let v=b.as_ref().submatrix(m+k,0,n,k);
+            assert!((&u*&sigma*v.adjoint()-dense(&a)).norm_l2()<1e-10);
+            assert!((&u.adjoint()*u-faer::Mat::<num_complex::Complex64>::identity(k,k)).norm_l2()<1e-10);
+        }
+    }
+
+    #[test]
+    fn faer_complex_eigenvectors_and_solve() {
+        for expr in ["[0, -1; 1, 0]","[1+1i, 2; 0, 3-1i]","[2, 0; 0, 2]"] {
+            let a=match run(&[expr]) {Value::Mat(m)=>m,_=>panic!()};
+            let v=match matrix_algorithm("eigenvecs",a.clone()).unwrap() {Value::Mat(m)=>dense(&m),_=>panic!()};
+            let e=match matrix_algorithm("eigenvals",a.clone()).unwrap() {Value::Mat(m)=>dense(&m),_=>panic!()};
+            let d=faer::Mat::from_fn(2,2,|i,j| if i==j {e[(i,0)]} else {num_complex::Complex64::new(0.0,0.0)});
+            assert!((&dense(&a)*&v-&v*&d).norm_l2()<1e-10);
+        }
+        assert_close(run(&["A := [1+1i, 2; 0, 3-1i]", "B := [2-1i, 3; 4, 5+1i]", "norm2(A*lsolve(A,B)-B)"]).scalar().unwrap(),0.0);
+        assert_eval_error("lsolve([1, 2; 2, 4], [1; 2])", "singular");
+    }
+
+    #[test]
     fn negative_integer_matrix_powers_use_the_inverse() {
         let Value::Mat(diagonal) = run(&["[2, 0; 0, 3]^-2"]) else {
             panic!("expected a matrix");
@@ -6080,7 +5579,7 @@ mod tests {
             let residual = run(&[a, eigenvalues, vectors, "norm2(A * V - V * diag(λ))"]);
             assert!(residual.scalar().unwrap() < 1e-8, "{a}: {residual:?}");
         }
-        assert_eval_error("eigenvecs([0, -1; 1, 0])", "requires real eigenvalues");
+        assert!(matches!(run(&["eigenvecs([0, -1; 1, 0])"]), Value::Mat(m) if m.is_complex()));
     }
 
     #[test]

@@ -118,14 +118,16 @@ catalog! {
         "lu", "A", "‸", "Возвращает расположенные рядом блоки P, L и U разложения P·A = L·U.", "lu([0, 2; 3, 4])";
         "qr", "A", "‸", "Возвращает расположенные рядом блоки Q и R разложения A = Q·R.", "qr([1, 2; 3, 4])";
         "cholesky", "A", "‸", "Возвращает нижний треугольный множитель Холецкого симметричной положительно определённой матрицы.", "cholesky([4, 2; 2, 3])";
-        "eigenvals", "A", "‸", "Столбец вещественных и комплексных собственных значений вещественной квадратной матрицы A.", "eigenvals([0, -1; 1, 0])";
-        "eigenvecs", "A", "‸", "Столбцы собственных векторов A в порядке соответствующих вещественных собственных значений.", "eigenvecs([2, 1; 1, 2])";
+        "eigenvals", "A", "‸", "Sorted eigenvalues of a real or complex square matrix (real part, then imaginary part).", "eigenvals([0, -1; 1, 0])";
+        "eigenvecs", "A", "‸", "Real or complex eigenvectors as columns, in the same order as eigenvals(A).", "eigenvecs([0, -1; 1, 0])";
         "rank", "A", "‸", "Численный ранг матрицы A, то есть число линейно независимых строк или столбцов.", "rank([1, 2; 2, 4])";
         "rref", "A", "‸", "Приведённая ступенчатая форма матрицы A.", "rref([1, 2; 2, 4])";
         "cond1", "A", "‸", "Число обусловленности A по норме максимальной суммы модулей в столбце.", "cond1([1, 0; 0, 4])";
         "cond2", "A", "‸", "Отношение наибольшего сингулярного числа матрицы A к наименьшему.", "cond2([1, 0; 0, 4])";
         "conde", "A", "‸", "Число обусловленности A по норме Фробениуса.", "conde([1, 0; 0, 4])";
         "condi", "A", "‸", "Число обусловленности A по норме максимальной суммы модулей в строке.", "condi([1, 0; 0, 4])";
+        "svds", "A", "‸", "Singular values in descending order (column vector), with the units of A.", "svds([3, 0; 0, 4])";
+        "svd", "A", "‸", "Thin SVD of dimensionless real or complex A (m by n): stacked [U; S; V], with k=min(m,n) columns and m+k+n rows. U is m by k, S is k by k diagonal, V is n by k. A=U*S*conjugate(transpose(V)).", "svd([1, 2; 3, 4; 5, 6])";
         "geninv", "A", "‸", "Псевдообратная матрица Мура — Пенроуза для A.", "geninv([1, 2; 2, 4])";
     }
     "Interpolation & Fitting" => {
