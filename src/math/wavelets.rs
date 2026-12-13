@@ -886,3 +886,33 @@ mod p6b_tests {
     assert!(evaluate("dwti([1;2;3;4],2,daublet(4))").is_err());
  }
 }
+
+/// Local cosine packet table, using orthogonal bell folding before DCT-IV.
+pub(super) fn local_cosine(y:&Value, level:&Value, bell:&impl Fn(f64)->Result<f64,String>)->Result<Value,String> {
+    let m=mat(y)?;
+    if m.rows!=1 && m.cols!=1 {return Err("lct requires a vector".into());}
+    let n=m.len();
+    if !n.is_power_of_two() {return Err("lct requires power-of-two length".into());}
+    let level=int(level,n.ilog2() as usize)?;
+    let source=m.real_data();let mut table=Vec::new();
+    for l in 0..=level {
+        let width=n>>l;let mut folded=source.clone();
+        let half=width/2;
+        for boundary in (width..n).step_by(width) {
+            for i in 0..half {
+                let x=(i as f64+0.5)/half as f64;
+                let (a,b)=(bell(x)?,bell(-x)?);
+                if !a.is_finite() || !b.is_finite() || (a*a+b*b-1.).abs()>1e-6 {return Err("bell must satisfy B(x)^2+B(-x)^2=1".into());}
+                let (left,right)=(boundary-1-i,boundary+i);
+                let (u,v)=(source[left],source[right]);
+                folded[left]=a*u+b*v;folded[right]=a*v-b*u;
+            }
+        }
+        let mut coefficients=vec![0.;n];
+        for start in (0..n).step_by(width) {for k in 0..width {
+            coefficients[start+k]=(2./width as f64).sqrt()*(0..width).map(|j|folded[start+j]*(std::f64::consts::PI*(j as f64+0.5)*(k as f64+0.5)/width as f64).cos()).sum::<f64>();
+        }}
+        table.push(Value::Mat(Matrix::real(m.rows,m.cols,coefficients,m.dims)));
+    }
+    Ok(Value::StrMat{rows:table.len(),cols:1,data:table})
+}

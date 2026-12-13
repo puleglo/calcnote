@@ -2289,7 +2289,7 @@ fn assign_index_impl(name: &str, indices: &[Expr], expr: &Expr, env: &mut Env, r
             if v.cols != 1 || v.rows == 0 { return Err("column assignment requires a column vector".into()); }
             let mut m = match env.get_var(name) {
                 Some(Binding::Val(Value::Mat(m))) => m.clone(),
-                None => Matrix::real(0, 0, vec![], v.dims),
+                None | Some(Binding::Val(Value::Num(..))) => Matrix::real(0, 0, vec![], v.dims),
                 _ => return Err("column assignment requires a matrix variable".into()),
             };
             if !m.is_empty() && !dims_eq(&m.dims, &v.dims) { return Err("matrix elements must have matching units".into()); }
@@ -2556,6 +2556,43 @@ fn with_var(env: &Env, name: &str, v: Value) -> Env {
 /// Calls that bind a variable: sums, products, integrals, derivatives, roots and `if`.
 fn special(name: &str, args: &[Expr], env: &Env) -> Option<Result<Value, String>> {
     let r = match name {
+        "lct" => (|| {
+            if args.len()!=3 {return Err("lct expects data,level,bell function".into());}
+            let y=eval(&args[0],env)?;let level=eval(&args[1],env)?;
+            let f=unwrap_var_name(&args[2]).ok_or("expected bell function name")?;
+            wavelets::local_cosine(&y,&level,&|x| {
+                if f=="trig" && env.get_func(f).is_none() {Ok((std::f64::consts::PI*(1.+x)/4.).sin())}
+                else {sample_user_function(f,&[Value::num(x)],env)?.plain_scalar("bell")}
+            })
+        })(),
+        "trig" => (|| {
+            if args.len()!=1 {return Err("trig expects one argument".into());}
+            map(&eval(&args[0],env)?,NODIM,|x|if x<=-1. {0.}else if x>=1. {1.}else{(std::f64::consts::PI*(1.+x)/4.).sin()})
+        })(),
+        "genfit" => (|| {
+            if args.len()!=4 {return Err("genfit expects x,y,guess,function".into());}
+            let x=eval(&args[0],env)?.real_vec()?;
+            let y=eval(&args[1],env)?.real_vec()?;
+            let g=eval(&args[2],env)?.real_vec()?;
+            paired_samples(&x,&y,g.len(),"genfit")?;
+            if g.is_empty() {return Err("genfit requires a nonempty guess".into());}
+            let f=unwrap_var_name(&args[3]).ok_or("expected fit function name")?;
+            let uf=env.get_func(f).ok_or("undefined fit function")?;
+            let residual=|p:&[f64]| -> Result<Vec<f64>,String> {
+                x.iter().zip(&y).map(|(&x,&y)| {
+                    let arguments=if uf.params.len()==2 {
+                        vec![Value::num(x),Value::Mat(Matrix::real(p.len(),1,p.to_vec(),NODIM))]
+                    } else {std::iter::once(Value::num(x)).chain(p.iter().map(|&v|Value::num(v))).collect()};
+                    let v=sample_user_function(f,&arguments,env)?.real_vec()?;
+                    let prediction=*v.first().ok_or("empty fit function result")?;
+                    if !prediction.is_finite() {return Err("nonfinite fit function".into());}
+                    Ok(prediction-y)
+                }).collect()
+            };
+            let (p,_,_,ok)=levenberg_marquardt(g,1000,residual)?;
+            if !ok {return Err("genfit did not converge".into());}
+            Ok(Value::Mat(Matrix::real(p.len(),1,p,NODIM)))
+        })(),
         "best_basis" => (|| {
             if args.len()!=2 {return Err("best_basis expects packet table,cost function".into());}
             let w=eval(&args[0],env)?;
@@ -3186,6 +3223,11 @@ pub fn bind_odesolve(name: &str, expr: &Expr, env: &mut Env) -> Option<Result<St
     ode::bind(name, expr, env)
 }
 
+fn match_coordinates(found: Vec<f64>) -> Value {
+    Value::StrMat { rows: found.len()/2, cols: 1, data: found.chunks_exact(2)
+        .map(|pair| Value::Mat(Matrix::real(2,1,pair.to_vec(),NODIM))).collect() }
+}
+
 fn call(name: &str, args: &[Expr], env: &Env) -> Result<Value, String> {
     if matches!(name,"col"|"row") && args.len()==2 && env.get_func(name).is_none() {
         if let Some(Binding::Val(Value::Mat(m)))=unwrap_var_name(&args[0]).and_then(|n|env.get_var(n)) {
@@ -3342,17 +3384,17 @@ fn call(name: &str, args: &[Expr], env: &Env) -> Result<Value, String> {
     }
 
     if name=="match" && vals.len()==2 {
-        if let (Value::Str(needle), Value::StrMat{rows,cols,data})=(&vals[0],&vals[1]) {
+        if let (Value::Str(needle), Value::StrMat{rows:_,cols,data})=(&vals[0],&vals[1]) {
             let mut found=Vec::new();
             for (i,v) in data.iter().enumerate() {
                 if matches!(v,Value::Str(x) if x==needle) {
-                    if *rows==1 || *cols==1 { found.push(i as f64+env.origin()); }
+                    if *cols==1 { found.push(i as f64+env.origin()); }
                     else {found.extend([ (i/cols) as f64+env.origin(), (i%cols) as f64+env.origin() ]);}
                 }
             }
             if found.is_empty() {return Err("no match found".into());}
-            let width=if *rows==1 || *cols==1 {1} else {2};
-            return Ok(Value::Mat(Matrix::real(found.len()/width,width,found,NODIM)));
+            if *cols==1 {return Ok(Value::Mat(Matrix::real(found.len(),1,found,NODIM)));}
+            return Ok(match_coordinates(found));
         }
     }
     if let Some(Value::StrMat {rows,cols,data}) = vals.first() {
@@ -4271,7 +4313,7 @@ fn call(name: &str, args: &[Expr], env: &Env) -> Result<Value, String> {
             let z = vals[0].scalar()?;
             let origin = env.origin();
             let m = mat(&vals[1]);
-            if m.rows == 1 || m.cols == 1 {
+            if m.cols == 1 {
                 let mut found = vec![];
                 for (k, x) in m.real_data().iter().enumerate() {
                     let tol = 1e-9 * (1.0 + z.abs().max(x.abs()));
@@ -4298,7 +4340,7 @@ fn call(name: &str, args: &[Expr], env: &Env) -> Result<Value, String> {
                 if found.is_empty() {
                     return Err("no match found".into());
                 }
-                Ok(Value::Mat(Matrix::real_with_range(found.len() / 2, 2, found, NODIM, false)))
+                Ok(match_coordinates(found))
             }
         }
         "linspace" => {
@@ -5711,6 +5753,22 @@ fn unit_expr_parts(e: &Expr) -> UnitParts {
 mod tests {
     use super::*;
     #[test]
+    fn p7a_regressions() {
+        assert_column(&["F(x,C) := [C[0]*x+C[1];x;1]", "genfit([0;1;2;3],[1;3;5;7],[1;0],F)"], &[2.,1.]);
+        assert_eq!(run(&["match(2,[1,2;2,3])[0][1]"]).scalar().unwrap(),1.);
+        assert_eq!(run(&["match(2,[1,2;2,3])[1][0]"]).scalar().unwrap(),1.);
+        assert_column(&["prog(L <- 0; col(L,1) <- [4;5]; col(L,1))"], &[4.,5.]);
+        assert_eq!(run(&["Re(center(scale([3i,4i],0,255)))"]).to_vec(), vec![255.,0.]);
+        assert_column(&["sinfit([0;1;2;3;4],[0;sin(1);sin(2);sin(3);sin(4)],[1;1;0])"], &[1.,1.,0.]);
+        for flag in ["scale","noscale"] {
+            let src=format!("Nipals([1,2;2,4;3,6],1,1000,\"{flag}\",0.00000001)[2]");
+            assert_close(run(&[&src]).to_vec()[0],1.);
+        }
+        let t=run(&["B(x) := trig(x)","lct([1;2;3;4;5;6;7;8],2,B)"]);
+        let Value::StrMat{data,..}=t else {panic!()};
+        for v in data {assert_close(v.to_vec().iter().map(|x|x*x).sum::<f64>(),204.);}
+    }
+    #[test]
     fn piecewise_int_fallback() {
         let v=run(&["TOL := 0.00000001", "lin(x) := if(x < 0.2, x, 0.2)", "int(lin(x), x, 0, 0.5) ="]);
         assert!((v.scalar().unwrap()-0.08).abs()<1e-8);
@@ -6763,7 +6821,7 @@ mod tests {
     #[test]
     fn p6a_arrays_and_function_mapping() {
         assert_eq!(run(&["submatrix([1,2;3,4],1,0,1,0)"]).to_vec(),vec![4.,3.,2.,1.]);
-        assert_eq!(run(&["match(\"degrees\",[\"x\",\"degrees\";1,2])"]).to_vec(),vec![0.,1.]);
+        assert_eq!(run(&["match(\"degrees\",[\"x\",\"degrees\";1,2])[0]"]).to_vec(),vec![0.,1.]);
         assert_eq!(run(&["match(\"a\",[\"a\";\"b\";\"a\"])"]).to_vec(),vec![0.,2.]);
         assert_eq!(run(&["f(x) := x^2", "funmap([1,2;3,4],f)"]).to_vec(),vec![1.,4.,9.,16.]);
         assert_eq!(run(&["recenter([1,2;3,4])"]).to_vec(),vec![4.,3.,2.,1.]);

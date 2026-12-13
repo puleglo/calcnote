@@ -186,6 +186,8 @@ pub(super) fn spline_interp(
     })
 }
 pub(super) fn call(name: &str, a: &[Value], origin: f64) -> Option<Result<Value, String>> {
+    if name=="Nipals" { return Some(nipals(a)); }
+
     if matches!(name, "kendltau" | "sinfit" | "logfit") { return Some((|| {
         let narg=if name=="kendltau" {2}else{3};
         if a.len()!=narg {return Err(format!("{name} expects {narg} arguments"));}
@@ -202,11 +204,11 @@ pub(super) fn call(name: &str, a: &[Value], origin: f64) -> Option<Result<Value,
             let z=tau/((4.*n+10.)/(9.*n*(n-1.))).sqrt();
             return Ok(out(vec![tau,z,2.*Normal::new(0.,1.).unwrap().sf(z.abs())]));
         }
-        let g=vec(&a[2])?; let n=if name=="sinfit" {4}else{3};
+        let g=vec(&a[2])?; let n=if name=="sinfit" && g.len()==4 {4}else{3};
         if g.len()!=n || x.len()<n {return Err("invalid guess length or insufficient samples".into());}
         let residual=|p:&[f64]| -> Result<Vec<f64>,String> {
             x.iter().zip(&y).map(|(&x,&y)| {
-                let v=if name=="sinfit" {p[0]*(p[1]*x+p[2]).sin()+p[3]}else{
+                let v=if name=="sinfit" {p[0]*(p[1]*x+p[2]).sin()+p.get(3).copied().unwrap_or(0.)}else{
                     if x+p[1]<=0. {return Err("logfit requires x+b > 0".into());}
                     p[0]*(x+p[1]).ln()+p[2]
                 }; if v.is_finite() {Ok(v-y)}else{Err("nonfinite fit".into())}
@@ -1025,8 +1027,48 @@ mod tail_tests {
   let t=call("kendltau",&[x.clone(),x.clone()],0.).unwrap().unwrap().to_vec();assert_eq!(t[0],1.);assert_eq!(t.len(),3);
   assert!(call("kendltau",&[out(vec![1.,1.]),out(vec![1.,2.])],0.).unwrap().is_err());
   for (name,p,g) in [("sinfit",vec![2.,1.3,0.2,0.7],vec![1.8,1.2,0.1,0.5]),("logfit",vec![2.,1.3,0.2],vec![1.8,1.2,0.1])] {
-   let y=out(x.to_vec().iter().map(|x|if name=="sinfit" {p[0]*(p[1]*x+p[2]).sin()+p[3]}else{p[0]*(x+p[1]).ln()+p[2]}).collect());
+   let y=out(x.to_vec().iter().map(|x|if name=="sinfit" {p[0]*(p[1]*x+p[2]).sin()+p.get(3).copied().unwrap_or(0.)}else{p[0]*(x+p[1]).ln()+p[2]}).collect());
    let fit=call(name,&[x.clone(),y,out(g)],0.).unwrap().unwrap().to_vec();for (a,b) in fit.iter().zip(p){assert!((a-b).abs()<1e-6,"{name}: {fit:?}");}
   }
  }
 }
+
+// NIPALS returns scores, loadings, cumulative explained variance and residuals.
+fn nipals(a: &[Value]) -> Result<Value,String> {
+    if !(4..=5).contains(&a.len()) {return Err("Nipals expects data,components,maxiter,[scaling],accuracy".into());}
+    let Value::Mat(m)=&a[0] else {return Err("Nipals requires a real matrix".into());};
+    if m.is_empty() || m.is_complex() || !is_dimless(&m.dims) || !m.real_data().iter().all(|v|v.is_finite()) {return Err("Nipals requires finite real data without units".into());}
+    let k=integer(&a[1],1,m.rows.min(m.cols))?;
+    let maxiter=integer(&a[2],1,100000)?;
+    let scale=if a.len()==5 {match &a[3] {Value::Str(s) if s=="scale"=>true,Value::Str(s) if s=="noscale"=>false,_=>return Err("scaling must be scale or noscale".into())}}else{false};
+    let acc=a.last().unwrap().plain_scalar("accuracy")?;
+    if !acc.is_finite() || acc<=0. {return Err("accuracy must be positive".into());}
+    let (n,d)=(m.rows,m.cols); let mut e=m.real_data();
+    for c in 0..d {
+        let mean=(0..n).map(|r|e[r*d+c]).sum::<f64>()/n as f64;
+        let sd=if scale && n>1 {((0..n).map(|r|(e[r*d+c]-mean).powi(2)).sum::<f64>()/(n-1) as f64).sqrt()}else{1.};
+        for r in 0..n {e[r*d+c]=if sd==0. {0.}else{(e[r*d+c]-mean)/sd};}
+    }
+    let total=e.iter().map(|x|x*x).sum::<f64>();
+    let mut scores=vec![0.;n*k];let mut loadings=vec![0.;d*k];let mut variance=Vec::new();
+    for component in 0..k {
+        let c=(0..d).max_by(|&a,&b| (0..n).map(|r|e[r*d+a].powi(2)).sum::<f64>().total_cmp(&(0..n).map(|r|e[r*d+b].powi(2)).sum::<f64>())).unwrap();
+        let mut t:Vec<_>=(0..n).map(|r|e[r*d+c]).collect();let mut p=vec![0.;d];
+        let mut converged=false;
+        for _ in 0..maxiter {
+            for c in 0..d {p[c]=(0..n).map(|r|e[r*d+c]*t[r]).sum();}
+            let norm=p.iter().map(|x|x*x).sum::<f64>().sqrt();
+            if norm==0. {t.fill(0.);converged=true;break;}
+            for x in &mut p {*x/=norm;}
+            let next:Vec<_>=(0..n).map(|r|(0..d).map(|c|e[r*d+c]*p[c]).sum::<f64>()).collect();
+            let delta=next.iter().zip(&t).map(|(a,b)|(a-b).powi(2)).sum::<f64>();t=next;
+            if delta.sqrt()<=acc*(1.+t.iter().map(|x|x*x).sum::<f64>().sqrt()) {converged=true;break;}
+        }
+        if !converged {return Err("Nipals did not converge".into());}
+        for r in 0..n {scores[r*k+component]=t[r];for c in 0..d {e[r*d+c]-=t[r]*p[c];}}
+        for c in 0..d {loadings[c*k+component]=p[c];}
+        variance.push(if total==0. {0.}else{1.-e.iter().map(|x|x*x).sum::<f64>()/total});
+    }
+    Ok(Value::StrMat{rows:4,cols:1,data:vec![out_matrix(n,k,scores),out_matrix(d,k,loadings),out(variance),out_matrix(n,d,e)]})
+}
+fn out_matrix(r:usize,c:usize,v:Vec<f64>)->Value {Value::Mat(Matrix::real(r,c,v,NODIM))}

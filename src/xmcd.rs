@@ -1633,7 +1633,14 @@ fn emit_apply(el: &XmlElem) -> (String, u8) {
         "cross" | "crossProduct" if args.len() >= 2 => {
             (format!("cross({}, {})", expr_str(args[0]), expr_str(args[1])), 7)
         }
-        "vectorize" if !args.is_empty() => emit_expr(args[0]),
+        "vectorize" if !args.is_empty() => {
+            fn elementwise(el: &mut XmlElem) {
+                if el.name.rsplit(':').next()==Some("absval") {el.name="elementwise_abs".into();}
+                for child in &mut el.children {if let XmlChild::Elem(e)=child {elementwise(e);}}
+            }
+            let mut inner=args[0].clone();elementwise(&mut inner);emit_expr(&inner)
+        },
+        "elementwise_abs" if !args.is_empty() => (format!("abs({})",expr_str(args[0])),7),
         "percent" if !args.is_empty() => {
             let inner = wrap_if(emit_expr(args[0]), 4);
             (format!("{inner} / 100"), 3)
@@ -3783,6 +3790,14 @@ mod p4_import_tests {
 mod component_table_tests {
     use super::*;
     const BASE: &str = "tests/fixtures/xmcd";
+    #[test]
+    fn vectorized_magnitude_remains_elementwise() {
+        let xml=r#"<worksheet><regions><region><math><ml:define><ml:id>specB</ml:id><ml:apply><ml:vectorize/><ml:apply><ml:ln/><ml:apply><ml:plus/><ml:apply><ml:absval/><ml:matrix rows="2" cols="2"><ml:real>1</ml:real><ml:real>2</ml:real><ml:real>3</ml:real><ml:real>4</ml:real></ml:matrix></ml:apply><ml:real>1</ml:real></ml:apply></ml:apply></ml:apply></ml:define></math></region></regions></worksheet>"#;
+        let sheet=import_xmcd(xml).unwrap();
+        assert!(sheet.regions[0].text.contains("abs("));
+        let calc=crate::model::calculate(&sheet);
+        assert!(calc.results[&sheet.regions[0].id].error.is_none());
+    }
     #[test]
     fn real_input_tables() {
         for (bytes, rows, cols, first) in [
