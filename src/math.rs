@@ -2556,6 +2556,15 @@ fn with_var(env: &Env, name: &str, v: Value) -> Env {
 /// Calls that bind a variable: sums, products, integrals, derivatives, roots and `if`.
 fn special(name: &str, args: &[Expr], env: &Env) -> Option<Result<Value, String>> {
     let r = match name {
+        "best_basis" => (|| {
+            if args.len()!=2 {return Err("best_basis expects packet table,cost function".into());}
+            let w=eval(&args[0],env)?;
+            let f=unwrap_var_name(&args[1]).ok_or("expected cost function name")?;
+            wavelets::best_basis(&w, &|x| {
+                if env.get_func(f).is_some() {sample_user_function(f,&[Value::num(x)],env)?.plain_scalar("cost")}
+                else {match f {"entropy" => Ok(if x==0. {0.}else{-x*x*(x*x).ln()}),"abs"=>Ok(x.abs()),_=>Err(format!("unknown cost function {f}"))}}
+            })
+        })(),
         "funmap" => (|| {
             if args.len()!=2 { return Err("funmap expects M,f".into()); }
             let Value::Mat(m)=eval(&args[0],env)? else {return Err("funmap expects matrix".into());};

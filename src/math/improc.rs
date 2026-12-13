@@ -173,6 +173,12 @@ fn otsu(a: &Mat<f64>) -> f64 {
     }
 }
 pub(super) fn call(name: &str, args: &[Value]) -> Option<R> {
+    if name=="shape_features" {return Some(shape_features(args));}
+    if matches!(name,"wave2d"|"iwave2d") {return Some((|| {
+        if args.len()!=2 {return Err("wave2d expects image,level".into());}image(&args[0])?;
+        let f=super::wavelets::call("daublet",&[Value::num(4.)]).unwrap()?;
+        super::wavelets::call(if name=="wave2d" {"dwt"}else{"idwt"},&[args[0].clone(),args[1].clone(),f]).unwrap()
+    })());}
     if name=="gaussdeconv" {return Some((|| {
         if args.len()!=3 {return Err("gaussdeconv expects image,sigma,regularization".into());}
         let a=image(&args[0])?;let sigma=args[1].plain_scalar("sigma")?;
@@ -1465,5 +1471,34 @@ mod tail_tests {
  let x=Value::Mat(Matrix::real(3,3,vec![0.,1.,0.,0.,1.,0.,0.,1.,0.],NODIM));
  let y=call("skeleton",&[x.clone()]).unwrap().unwrap();
  assert_eq!(image(&y).unwrap(),image(&x).unwrap());
+ }
+}
+
+fn shape_features(args:&[Value])->R {
+    if args.len()!=1 {return Err("shape_features expects labeled image".into());}
+    let a=image(&args[0])?;let mut labels=std::collections::BTreeMap::<usize,Vec<(f64,f64)>>::new();
+    for i in 0..a.nrows() {for j in 0..a.ncols() {let v=a[(i,j)];if v<0. || v.fract()!=0. || v>usize::MAX as f64 {return Err("nonnegative integer labels required".into());}labels.entry(v as usize).or_default().push((j as f64,i as f64));}}
+    if labels.keys().enumerate().any(|(i,&k)|i!=k) {return Err("labels must be consecutive starting at zero".into());}
+    let mut result=Mat::zeros(labels.len(),51);
+    let orders=[(0,0),(0,1),(1,0),(1,1),(0,2),(2,0),(1,2),(2,1),(0,3),(3,0)];
+    for (label,pts) in labels {
+        let n=pts.len() as f64;let cx=pts.iter().map(|p|p.0).sum::<f64>()/n;let cy=pts.iter().map(|p|p.1).sum::<f64>()/n;
+        let moment=|p:i32,q:i32,central:bool|pts.iter().map(|&(x,y)|(x-if central {cx}else{0.}).powi(p)*(y-if central {cy}else{0.}).powi(q)).sum::<f64>();
+        let xx=moment(2,0,true)/n;let yy=moment(0,2,true)/n;let xy=moment(1,1,true)/n;
+        let delta=((xx-yy).powi(2)+4.*xy*xy).sqrt();let major=(xx+yy+delta)/2.;let minor=(xx+yy-delta).max(0.)/2.;
+        let row=[cx,cy,xx,yy,major,minor,n,n/(a.nrows()*a.ncols()) as f64,0.5*(2.*xy).atan2(xx-yy),if major==0. {0.}else{(1.-minor/major).sqrt()},pts.iter().map(|p|p.0).fold(f64::INFINITY,f64::min),pts.iter().map(|p|p.0).fold(0.,f64::max),pts.iter().map(|p|p.1).fold(f64::INFINITY,f64::min),pts.iter().map(|p|p.1).fold(0.,f64::max)];
+        for (j,v) in row.into_iter().enumerate(){result[(label,j)]=v;}
+        for (j,&(p,q)) in orders.iter().enumerate(){result[(label,14+j)]=moment(p,q,false);result[(label,24+j)]=moment(p,q,true);result[(label,34+j)]=moment(p,q,true)/n.powf(1.+(p+q) as f64/2.);}
+        let mask=out(make(a.nrows(),a.ncols(),|i,j|if a[(i,j)]==label as f64 {1.}else{0.}));
+        let h=run("moment_invariant",&[mask])?.to_vec();for j in 0..7 {result[(label,44+j)]=h[j];}
+    } Ok(out(result))
+}
+
+#[cfg(test)] mod p6b_tests {
+ use super::*;
+ #[test] fn labeled_geometry_and_wave(){
+  let m=out(Mat::from_fn(4,4,|i,j|if i<2&&j<2 {1.}else{0.}));
+  let v=shape_features(&[m.clone()]).unwrap();let Value::Mat(f)=v else{panic!()};assert_eq!((f.rows,f.cols),(2,51));assert_eq!(f.get(1,0),0.5);assert_eq!(f.get(1,1),0.5);assert_eq!(f.get(1,6),4.);assert_eq!(f.get(1,2),0.25);assert!((f.get(1,44)-0.125).abs()<1e-12);
+  let w=call("wave2d",&[m.clone(),Value::num(2.)]).unwrap().unwrap();let z=call("iwave2d",&[w,Value::num(2.)]).unwrap().unwrap();for (x,y) in m.to_vec().iter().zip(z.to_vec()){assert!((x-y).abs()<1e-10);}
  }
 }

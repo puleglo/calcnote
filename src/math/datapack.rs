@@ -186,6 +186,35 @@ pub(super) fn spline_interp(
     })
 }
 pub(super) fn call(name: &str, a: &[Value], origin: f64) -> Option<Result<Value, String>> {
+    if matches!(name, "kendltau" | "sinfit" | "logfit") { return Some((|| {
+        let narg=if name=="kendltau" {2}else{3};
+        if a.len()!=narg {return Err(format!("{name} expects {narg} arguments"));}
+        let (x,y)=pair(a)?;
+        if name=="kendltau" {
+            let (mut score,mut nx,mut ny)=(0f64,0f64,0f64);
+            for i in 0..x.len() {for j in 0..i {
+                let dx=if x[i]==x[j] {0.}else if x[i]>x[j] {1.}else{-1.};
+                let dy=if y[i]==y[j] {0.}else if y[i]>y[j] {1.}else{-1.};
+                score+=dx*dy; nx+=dx*dx; ny+=dy*dy;
+            }}
+            if nx*ny==0. {return Err("constant ranks".into());}
+            let tau=score/(nx*ny).sqrt(); let n=x.len() as f64;
+            let z=tau/((4.*n+10.)/(9.*n*(n-1.))).sqrt();
+            return Ok(out(vec![tau,z,2.*Normal::new(0.,1.).unwrap().sf(z.abs())]));
+        }
+        let g=vec(&a[2])?; let n=if name=="sinfit" {4}else{3};
+        if g.len()!=n || x.len()<n {return Err("invalid guess length or insufficient samples".into());}
+        let residual=|p:&[f64]| -> Result<Vec<f64>,String> {
+            x.iter().zip(&y).map(|(&x,&y)| {
+                let v=if name=="sinfit" {p[0]*(p[1]*x+p[2]).sin()+p[3]}else{
+                    if x+p[1]<=0. {return Err("logfit requires x+b > 0".into());}
+                    p[0]*(x+p[1]).ln()+p[2]
+                }; if v.is_finite() {Ok(v-y)}else{Err("nonfinite fit".into())}
+            }).collect()
+        };
+        let (p,_,_,ok)=super::levenberg_marquardt(g,1000,residual)?;
+        if !ok {return Err("nonlinear fit did not converge".into());} Ok(out(p))
+    })()); }
     if name=="Binterp" {return Some((|| {if a.len()!=2 {return Err("Binterp expects query,model".into());} {let c=vec(&a[1])?; if c.len()<4 || c[0]!=23. {return Err("invalid spline model".into());} spline_interp(&c[2..],integer(&Value::num(c[1]),0,20)?,&a[0],NODIM)}})());}
     if name=="Thiele" {return Some((|| {if a.len()!=3 {return Err("Thiele expects nodes,coefficients,query".into());} let x=vec(&a[0])?;let c=vec(&a[1])?;if x.len()!=c.len() {return Err("node and coefficient lengths differ".into());} super::map(&a[2],NODIM,|q| rational(&x,&c,q))})());}
     if name=="qqplot" {return Some((|| {
@@ -987,4 +1016,17 @@ mod tail_tests {
  use super::*;
  #[test] fn normal_qqplot(){let x=out(vec![3.,1.,2.]);let v=call("qqplot",&[x,Value::Str("normal".into())],0.).unwrap().unwrap();if let Value::Mat(m)=v {assert_eq!(m.cols,2);assert_eq!(m.get(1,1),2.);assert!(m.get(1,0).abs()<1e-12);}else{panic!()}}
  #[test] fn thiele_nodes(){let x=out(vec![0.,1.,2.]);let y=out(vec![1.,2.,4.]);let c=call("Thielecoeff",&[x.clone(),y],0.).unwrap().unwrap();let v=call("Thiele",&[x,c,Value::num(1.)],0.).unwrap().unwrap();assert!((v.scalar().unwrap()-2.).abs()<1e-12);}
+}
+
+#[cfg(test)] mod p6b_tests {
+ use super::*;
+ #[test] fn kendall_and_nonlinear_fits(){
+  let x=out((0..60).map(|i|i as f64/10.).collect());
+  let t=call("kendltau",&[x.clone(),x.clone()],0.).unwrap().unwrap().to_vec();assert_eq!(t[0],1.);assert_eq!(t.len(),3);
+  assert!(call("kendltau",&[out(vec![1.,1.]),out(vec![1.,2.])],0.).unwrap().is_err());
+  for (name,p,g) in [("sinfit",vec![2.,1.3,0.2,0.7],vec![1.8,1.2,0.1,0.5]),("logfit",vec![2.,1.3,0.2],vec![1.8,1.2,0.1])] {
+   let y=out(x.to_vec().iter().map(|x|if name=="sinfit" {p[0]*(p[1]*x+p[2]).sin()+p[3]}else{p[0]*(x+p[1]).ln()+p[2]}).collect());
+   let fit=call(name,&[x.clone(),y,out(g)],0.).unwrap().unwrap().to_vec();for (a,b) in fit.iter().zip(p){assert!((a-b).abs()<1e-6,"{name}: {fit:?}");}
+  }
+ }
 }

@@ -297,6 +297,20 @@ fn maxlevel(m: &Matrix) -> usize {
     }
 }
 pub(super) fn call(name: &str, a: &[Value]) -> Option<Result<Value, String>> {
+    if matches!(name,"extract_basis"|"basis_display2d"|"dwti"|"idwti"|"waveshrink") {return Some(extra(name,a));}
+    if name=="wpt" && a.len()==3 && !matches!(&a[1],Value::Mat(_)) {
+        return Some((|| {let m=mat(&a[0])?;let j=int(&a[1],maxlevel(m))?;
+            let mut data=vec![a[0].clone()];
+            for l in 1..=j {data.push(transform("wpt",&[a[0].clone(),Value::num(l as f64),a[2].clone()])?);}
+            Ok(Value::StrMat{rows:data.len(),cols:1,data})
+        })());
+    }
+    if name=="iwpt" && a.len()==3 && matches!(&a[0],Value::StrMat{..}) {
+        return Some((|| {let t=table(&a[0])?;
+            if matches!(&a[1],Value::Mat(_)) {let v=extra("extract_basis",&a[..2])?;transform("iwpt",&[v,a[1].clone(),a[2].clone()])}
+            else {let j=int(&a[1],t.len()-1)?;transform("iwpt",&[t[j].clone(),a[1].clone(),a[2].clone()])}
+        })());
+    }
     if matches!(name, "wave" | "iwave") && a.len() == 1 {
         return None;
     }
@@ -763,5 +777,112 @@ mod tail_tests {
  let y=tail(&format!("get_{name}"),&a).unwrap();a.push(y);
  assert_eq!(mat(&tail(&format!("put_{name}"),&a).unwrap()).unwrap().real_data(),mat(&x).unwrap().real_data());
  }
+ }
+}
+
+// Packet tables retain the coefficients at every scale, including the root.
+fn table(v:&Value)->Result<&[Value],String> {
+    if let Value::StrMat{cols:1,data,..}=v {if !data.is_empty() {
+        let m=mat(&data[0])?;
+        if data.len()>maxlevel(m)+1 {return Err("too many packet levels".into());}
+        for v in data {let b=mat(v)?;if (b.rows,b.cols,b.dims)!=(m.rows,m.cols,m.dims) {return Err("inconsistent packet table".into());}}
+        return Ok(data);
+    }} Err("expected packet table from wpt(data,level,filter)".into())
+}
+fn node_data(t:&[Value],l:usize,r:usize,c:usize)->Result<Vec<f64>,String> {
+    let m=mat(&t[l])?;let h=if m.rows>1 {m.rows>>l}else{1};let w=if m.cols>1 {m.cols>>l}else{1};
+    let rr=if m.rows>1 {r*h}else{0};let cc=if m.rows==1 {r*w}else{c*w};
+    let d=m.real_data();Ok((rr..rr+h).flat_map(|i|d[i*m.cols+cc..i*m.cols+cc+w].to_vec()).collect())
+}
+pub(super) fn best_basis(v:&Value,cost:&impl Fn(f64)->Result<f64,String>)->Result<Value,String> {
+    let t=table(v)?;let m=mat(&t[0])?;let dim=if m.rows>1 && m.cols>1 {2}else{1};
+    fn visit(t:&[Value],cost:&impl Fn(f64)->Result<f64,String>,dim:usize,l:usize,r:usize,c:usize)->Result<(f64,Vec<f64>),String> {
+        let mut own=0.;for x in node_data(t,l,r,c)? {let v=cost(x)?;if !v.is_finite(){return Err("nonfinite basis cost".into());}own+=v;}
+        let mut leaf=vec![l as f64,r as f64];if dim==2 {leaf.push(c as f64);}
+        if l+1==t.len() {return Ok((own,leaf));}
+        let (mut sum,mut leaves)=(0.,Vec::new());
+        for i in 0..2 {for j in 0..if dim==2 {2}else{1} {
+            let (s,b)=visit(t,cost,dim,l+1,2*r+i,2*c+j)?;sum+=s;leaves.extend(b);
+        }}
+        Ok(if sum<own {(sum,leaves)}else{(own,leaf)})
+    }
+    let (_,d)=visit(t,cost,dim,0,0,0)?;Ok(output(d.len()/(dim+1),dim+1,d))
+}
+fn extra(name:&str,a:&[Value])->Result<Value,String> {
+    match name {
+        "extract_basis"=>{
+            if a.len()!=2 {return Err("extract_basis expects table,basis".into());}
+            let t=table(&a[0])?;let m=mat(&t[0])?;let b=mat(&a[1])?;
+            let dim=if m.rows>1&&m.cols>1 {2}else{1};if b.cols!=dim+1 {return Err("basis dimension mismatch".into());}
+            let mut d=vec![0.;m.len()];let mut used=vec![false;m.len()];
+            for row in b.real_data().chunks(b.cols) {
+                let l=int(&Value::num(row[0]),t.len()-1)?;let r=int(&Value::num(row[1]),(1<<l)-1)?;
+                let c=if dim==2 {int(&Value::num(row[2]),(1<<l)-1)?}else{0};
+                let h=if m.rows>1 {m.rows>>l}else{1};let w=if m.cols>1 {m.cols>>l}else{1};
+                let rr=if m.rows>1 {r*h}else{0};let cc=if m.rows==1 {r*w}else{c*w};
+                let node=node_data(t,l,r,c)?;
+                for i in 0..h {for j in 0..w {let k=(rr+i)*m.cols+cc+j;if used[k] {return Err("overlapping basis".into());}used[k]=true;d[k]=node[i*w+j];}}
+            }
+            if used.contains(&false) {return Err("basis leaves gaps".into());}
+            Ok(Value::Mat(Matrix::real(m.rows,m.cols,d,m.dims)))
+        }
+        "basis_display2d"=>{
+            if a.len()!=1 {return Err("basis_display2d expects basis".into());}let b=mat(&a[0])?;
+            if b.cols!=3 {return Err("expected 2D basis".into());}
+            let bd=b.real_data();let mut max=0;for row in bd.chunks(3) {max=max.max(int(&Value::num(row[0]),10)?);}
+            let n=1<<max;let mut d=vec![0.;n*n];
+            for row in bd.chunks(3) {let l=int(&Value::num(row[0]),max)?;let r=int(&Value::num(row[1]),(1<<l)-1)?;let c=int(&Value::num(row[2]),(1<<l)-1)?;let h=n>>l;
+                for i in r*h..(r+1)*h {for j in c*h..(c+1)*h {d[i*n+j]=if i==r*h||j==c*h {1.}else{0.};}}
+            } Ok(output(n,n,d))
+        }
+        "dwti"|"idwti"=>{
+            if a.len()!=3 {return Err("interval transform expects data,level,filter".into());}
+            let m=mat(&a[0])?;let l=int(&a[1],maxlevel(m))?;let f=mat(&a[2])?;
+            if m.rows!=1&&m.cols!=1 || (m.len()>>l)<=f.len() {return Err("interval transform requires vector length / 2^level > filter length".into());}
+            transform(if name=="dwti" {"dwts"}else{"idwts"},a)
+        }
+        _=>{
+            if a.len()!=2 {return Err("waveshrink expects vector,filter".into());}let m=mat(&a[0])?;
+            if m.rows!=1&&m.cols!=1 {return Err("waveshrink expects vector".into());}
+            let j=maxlevel(m);if j==0 {return Err("waveshrink requires even length".into());}
+            let args=[a[0].clone(),Value::num(j as f64),a[1].clone()];let w=transform("dwt",&args)?;let mut d=mat(&w)?.real_data();
+            fn median(x:&[f64])->f64 {let mut x=x.to_vec();x.sort_by(f64::total_cmp);(x[(x.len()-1)/2]+x[x.len()/2])/2.}
+            let center=median(&d);let mad:Vec<_>=d.iter().map(|x|(x-center).abs()).collect();
+            let threshold=(2.*(m.len() as f64).log10()).sqrt()*median(&mad);
+            let levels=if j<8 {j}else{j-4};
+            for l in 1..=levels {for x in &mut d[m.len()>>l..m.len()>>(l-1)] {*x=x.signum()*(x.abs()-threshold).max(0.);}}
+            transform("idwt",&[Value::Mat(Matrix::real(m.rows,m.cols,d,m.dims)),args[1].clone(),a[1].clone()])
+        }
+    }
+}
+
+#[cfg(test)]
+mod p6b_tests {
+ use super::*;
+ use crate::math::{Env,eval,parse_expr,UserFunc};
+ fn evaluate(s:&str)->Result<Value,String>{eval(&parse_expr(s).unwrap(),&Env::standard())}
+ #[test] fn packet_selection_and_function_dispatch(){
+    let mut env=Env::standard();
+    env.funcs.insert("energy".into(),std::sync::Arc::new(UserFunc::new(vec!["x".into()],parse_expr("x^2").unwrap(),&env)));
+    for cost in ["entropy","abs","energy"] {
+        let s=format!("best_basis(wpt([1;2;3;4],2,daublet(2)),{cost})");
+        let b=eval(&parse_expr(&s).unwrap(),&env).unwrap();assert_eq!(mat(&b).unwrap().cols,2);
+        let s=format!("iwpt(extract_basis(wpt([1;2;3;4],2,daublet(2)),{s}),{s},daublet(2))");
+        for (x,y) in eval(&parse_expr(&s).unwrap(),&env).unwrap().to_vec().iter().zip([1.,2.,3.,4.]) {assert!((x-y).abs()<1e-10);}
+    }
+    let q=evaluate("basis_display2d(create_level(2,2))").unwrap();assert_eq!(mat(&q).unwrap().rows,4);
+ }
+ #[test] fn two_dimensional_packet_selection(){
+    let x=output(8,8,(0..64).map(|i|(i as f64*0.2).sin()).collect());let f=run("daublet",&[Value::num(4.)]).unwrap();
+    let t=call("wpt",&[x.clone(),Value::num(3.),f.clone()]).unwrap().unwrap();
+    let b=best_basis(&t,&|x|Ok(x.abs())).unwrap();
+    let w=extra("extract_basis",&[t,b.clone()]).unwrap();let z=transform("iwpt",&[w,b,f]).unwrap();
+    for (x,y) in x.to_vec().iter().zip(z.to_vec()){assert!((x-y).abs()<1e-10);}
+ }
+ #[test] fn shrink_and_interval(){
+    let f=run("daublet",&[Value::num(4.)]).unwrap();let x=output(64,1,vec![3.;64]);
+    let z=extra("waveshrink",&[x.clone(),f.clone()]).unwrap();for v in z.to_vec(){assert!((v-3.).abs()<1e-9);}
+    let a=[x.clone(),Value::num(2.),f.clone()];let y=extra("dwti",&a).unwrap();let z=extra("idwti",&[y,a[1].clone(),f]).unwrap();for v in z.to_vec(){assert!((v-3.).abs()<1e-9);}
+    assert!(evaluate("dwti([1;2;3;4],2,daublet(4))").is_err());
  }
 }
