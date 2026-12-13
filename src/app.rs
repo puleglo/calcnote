@@ -89,6 +89,7 @@ pub enum Cmd {
     DeleteSheet,
     SwitchVault,
     CheckUpdates,
+    RegisterFileAssoc,
 }
 
 pub const COMMANDS: &[(&str, &str, Cmd)] = &[
@@ -137,6 +138,7 @@ pub const COMMANDS: &[(&str, &str, Cmd)] = &[
     ("Delete worksheet", "", Cmd::DeleteSheet),
     ("Open another vault…", "", Cmd::SwitchVault),
     ("Check for updates…", "", Cmd::CheckUpdates),
+    ("Register .calc file association (Windows)", "", Cmd::RegisterFileAssoc),
 ];
 
 pub struct App {
@@ -241,7 +243,7 @@ fn install_fonts(ctx: &egui::Context) {
 }
 
 impl App {
-    pub fn new(cc: &eframe::CreationContext<'_>, vault: PathBuf, shot: Option<PathBuf>) -> App {
+    pub fn new(cc: &eframe::CreationContext<'_>, vault: PathBuf, shot: Option<PathBuf>, open_files: Vec<PathBuf>) -> App {
         install_fonts(&cc.egui_ctx);
         let files = vault::list(&vault);
         let mut vault_registry = if cfg!(test) || shot.is_some() {
@@ -324,10 +326,15 @@ impl App {
         if app.shot.is_some() {
             app.open(&PathBuf::from(format!("Physics/Projectile motion.{}", vault::EXT)));
         }
-        if app.files.contains(&start) {
-            app.open(&start);
-        } else if let Some(f) = app.files.first().cloned() {
-            app.open(&f);
+        for path in open_files {
+            app.open_external_path(&path);
+        }
+        if app.docs.is_empty() {
+            if app.files.contains(&start) {
+                app.open(&start);
+            } else if let Some(f) = app.files.first().cloned() {
+                app.open(&f);
+            }
         }
         app
     }
@@ -533,12 +540,24 @@ impl App {
             Ok(sheet) => {
                 let mut doc = Doc::new(rel.to_path_buf(), sheet);
                 doc.disk_mtime = std::fs::metadata(&full).and_then(|m| m.modified()).ok();
+                doc.base_dir = full.parent().filter(|p| !p.as_os_str().is_empty()).map(Path::to_path_buf);
                 self.docs.push(doc);
                 let idx = self.docs.len() - 1;
                 self.activate_doc(idx);
             }
             Err(e) => self.notify(format!("Couldn't open {}: {e}", rel.display())),
         }
+    }
+
+    pub fn open_external_path(&mut self, path: &Path) -> bool {
+        let target = resolve_open_target(&self.vault, path);
+        if !target.is_absolute() {
+            self.refresh_files();
+        }
+        let prev_active = self.active;
+        let prev_len = self.docs.len();
+        self.open(&target);
+        self.docs.len() > prev_len || self.docs.get(self.active).is_some_and(|d| d.rel == target) || self.active != prev_active
     }
 
     pub fn notify(&mut self, msg: impl Into<String>) {
@@ -1176,6 +1195,10 @@ impl App {
                 self.update_dialog = true;
                 crate::updater::spawn_check(self.update_state.clone(), ctx.clone());
             }
+            Cmd::RegisterFileAssoc => match crate::win_assoc::register_now() {
+                Ok(()) => self.notify("Registered .calc file association in Windows Explorer"),
+                Err(e) => self.notify(format!("Couldn't register file association: {e}")),
+            },
         }
     }
 
@@ -1556,7 +1579,7 @@ mod tests {
         std::fs::write(root.join(rel), original).unwrap();
         let ctx = egui::Context::default();
         let creation = eframe::CreationContext::_new_kittest(ctx.clone());
-        let mut app = App::new(&creation, root.clone(), None);
+        let mut app = App::new(&creation, root.clone(), None, vec![]);
         let original_mtime = app.docs[0].disk_mtime.unwrap();
         app.docs[0].sheet.add(Kind::Math, 0.0, 0.0, "x := 5");
         app.docs[0].changed();
@@ -1610,7 +1633,7 @@ mod tests {
     fn clipboard_shortcuts_route_to_sheet_or_vault() {
         let ctx = egui::Context::default();
         let creation = eframe::CreationContext::_new_kittest(ctx.clone());
-        let mut app = App::new(&creation, PathBuf::from(""), None);
+        let mut app = App::new(&creation, PathBuf::from(""), None, vec![]);
         let mut sheet = Sheet::default();
         let id = sheet.add(Kind::Math, 25.0, 25.0, "x := 2");
         app.docs = vec![Doc::new("test.calc".into(), sheet)];
@@ -1655,7 +1678,7 @@ mod tests {
         std::fs::create_dir_all(root.join("folder")).unwrap();
         let sources: Vec<PathBuf> = ["a.calc", "b.calc", "c.calc"].into_iter().map(PathBuf::from).collect();
         for path in &sources { vault::save(&root.join(path), &Sheet::default()).unwrap(); }
-        let mut app = App::new(&creation, root.clone(), None);
+        let mut app = App::new(&creation, root.clone(), None, vec![]);
         app.open(&sources[1]);
         app.open(&sources[2]);
         app.split_panes = vec![0, 1, 2];
@@ -1703,7 +1726,7 @@ mod tests {
         let original_mcdx = std::fs::read(root.join(mcdx)).unwrap();
 
         let creation = eframe::CreationContext::_new_kittest(egui::Context::default());
-        let mut app = App::new(&creation, root.clone(), None);
+        let mut app = App::new(&creation, root.clone(), None, vec![]);
         for (source, target) in [(sm, "worksheets/beam 1.calc"), (mcdx, "worksheets/beam 2.calc")] {
             app.open(source);
             let doc = app.doc().unwrap();
@@ -1736,7 +1759,7 @@ mod tests {
     fn preview_switch_renders_pages_and_reuses_plot_texture() {
         let ctx = egui::Context::default();
         let creation = eframe::CreationContext::_new_kittest(ctx.clone());
-        let mut app = App::new(&creation, PathBuf::from(""), None);
+        let mut app = App::new(&creation, PathBuf::from(""), None, vec![]);
         let mut sheet = Sheet::default();
         let text = sheet.add(Kind::Text, 25.0, 25.0, "# Заголовок\nСтрока");
         sheet.add(Kind::Math, 25.0, 80.0, "a := 1/2");
@@ -1794,7 +1817,7 @@ mod tests {
         std::fs::write(&path, &source).unwrap();
         let ctx = egui::Context::default();
         let creation = eframe::CreationContext::_new_kittest(ctx.clone());
-        let mut app = App::new(&creation, root.clone(), None);
+        let mut app = App::new(&creation, root.clone(), None, vec![]);
         let doc = app.doc().unwrap();
         doc.editing = Some(doc.sheet.regions[0].id);
         doc.finish_editing();
@@ -1824,7 +1847,7 @@ mod tests {
     fn image_command_inserts_png_at_the_crosshair() {
         let ctx = egui::Context::default();
         let creation = eframe::CreationContext::_new_kittest(ctx);
-        let mut app = App::new(&creation, PathBuf::from(""), None);
+        let mut app = App::new(&creation, PathBuf::from(""), None, vec![]);
         let mut doc = Doc::new("picture-test.calc".into(), Sheet::default());
         doc.crosshair = egui::pos2(51.0, 79.0);
         app.docs = vec![doc];
@@ -1847,7 +1870,7 @@ mod tests {
     fn function_dialog_inserts_at_the_math_cursor_or_crosshair() {
         let ctx = egui::Context::default();
         let creation = eframe::CreationContext::_new_kittest(ctx.clone());
-        let mut app = App::new(&creation, PathBuf::from(""), None);
+        let mut app = App::new(&creation, PathBuf::from(""), None, vec![]);
         app.docs = vec![Doc::new("function-test.calc".into(), Sheet::default())];
         app.active = 0;
         app.theme.apply(&ctx);
@@ -1914,7 +1937,7 @@ mod tests {
         vault::save(&v2.join("beta.calc"), &s2).unwrap();
 
         let creation = eframe::CreationContext::_new_kittest(egui::Context::default());
-        let mut app = App::new(&creation, v1.clone(), None);
+        let mut app = App::new(&creation, v1.clone(), None, vec![]);
         assert_eq!(app.files, vec![PathBuf::from("alpha.calc")]);
         app.docs[0].sheet.regions[0].text = "a := 99".into();
         app.docs[0].changed();
@@ -2096,5 +2119,57 @@ pub fn sheet_area(app: &mut App, ui: &mut egui::Ui) {
     }
     if open_matrix {
         app.matrix_dialog = Some(("2".into(), "2".into(), true));
+    }
+}
+
+fn resolve_open_target(vault: &Path, path: &Path) -> PathBuf {
+    let abs = if path.is_absolute() {
+        path.to_path_buf()
+    } else if let Ok(cwd) = std::env::current_dir() {
+        cwd.join(path)
+    } else {
+        path.to_path_buf()
+    };
+    let canon_vault = std::fs::canonicalize(vault).unwrap_or_else(|_| vault.to_path_buf());
+    let canon_path = std::fs::canonicalize(&abs).unwrap_or_else(|_| abs.clone());
+    if let Ok(rel) = canon_path.strip_prefix(&canon_vault) {
+        return rel.to_path_buf();
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let norm = |p: &Path| {
+            let s = p.to_string_lossy().replace('/', "\\");
+            s.strip_prefix(r"\\?\").unwrap_or(&s).trim_end_matches('\\').to_string()
+        };
+        let v_str = norm(&canon_vault);
+        let p_str = norm(&canon_path);
+        let prefix = format!("{}\\", v_str.to_lowercase());
+        if p_str.to_lowercase().starts_with(&prefix) {
+            return PathBuf::from(&p_str[prefix.len()..]);
+        }
+    }
+    canon_path
+}
+
+#[cfg(test)]
+mod open_target_tests {
+    use super::*;
+
+    #[test]
+    fn resolve_open_target_distinguishes_vault_and_external_paths() {
+        let root = std::env::temp_dir().join(format!("calcnote-open-target-{}", std::process::id()));
+        let vault = root.join("Vault");
+        let inside = vault.join("Sub").join("inside.calc");
+        let outside = root.join("outside.calc");
+        std::fs::create_dir_all(inside.parent().unwrap()).unwrap();
+        std::fs::write(&inside, b"{}").unwrap();
+        std::fs::write(&outside, b"{}").unwrap();
+
+        assert_eq!(resolve_open_target(&vault, &inside), PathBuf::from("Sub").join("inside.calc"));
+        let ext = resolve_open_target(&vault, &outside);
+        assert!(ext.is_absolute());
+        assert_eq!(ext.file_name(), outside.file_name());
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
