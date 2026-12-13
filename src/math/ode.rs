@@ -84,13 +84,13 @@ fn jacobian(name: &str, t: f64, y: &[f64], env: &Env) -> ResultVector {
                 && (m.cols == n || m.cols == n + 1)
                 && !m.is_complex()
                 && is_dimless(&m.dims)
-                && m.data.iter().all(|x| x.is_finite()) =>
+                && m.real_data().iter().all(|x| x.is_finite()) =>
         {
             if m.cols == n {
-                Ok(m.data)
+                Ok(m.real_data())
             } else {
                 // In the augmented Mathcad form the first column is ∂D/∂t.
-                Ok(m.data
+                Ok(m.real_data()
                     .chunks_exact(n + 1)
                     .flat_map(|row| row[1..].iter().copied())
                     .collect())
@@ -923,8 +923,8 @@ fn interpolate(args: &[Expr], env: &Env) -> Result<Value, String> {
     if !is_dimless(&x.dims()) {
         return Err("ODE solution expects a dimensionless argument".into());
     }
-    let a = table.data[0];
-    let b = table.data[table.data.len() - 3];
+    let a = table.real_data()[0];
+    let b = table.real_data()[table.len() - 3];
     let sample = |t: f64| -> Result<f64, String> {
         let lo = a.min(b);
         let hi = a.max(b);
@@ -933,7 +933,8 @@ fn interpolate(args: &[Expr], env: &Env) -> Result<Value, String> {
             return Err("ODE solution argument is outside its integration interval".into());
         }
         let t = t.clamp(lo, hi);
-        let rows = table.data.as_chunks::<3>().0;
+        let row_data = table.real_data();
+        let rows = row_data.as_chunks::<3>().0;
         let i = rows.partition_point(|row| if a < b { row[0] < t } else { row[0] > t });
         if i == 0 || rows[i][0] == t {
             return Ok(rows[i][1]);
@@ -947,7 +948,7 @@ fn interpolate(args: &[Expr], env: &Env) -> Result<Value, String> {
     };
     match x {
         Value::Mat(mut v) if !v.is_complex() => {
-            v.data = v.data.into_iter().map(sample).collect::<Result<_, _>>()?;
+            v = Matrix::real_with_range(v.rows,v.cols,v.real_data().into_iter().map(sample).collect::<Result<_, _>>()?,v.dims,v.range);
             Ok(Value::Mat(v))
         }
         _ => Ok(Value::num(sample(x.scalar()?)?)),

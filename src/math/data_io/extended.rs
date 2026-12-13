@@ -200,7 +200,7 @@ fn real_matrix(v: &Value) -> Result<&Matrix, String> {
 
 fn write_pixels(path: &Path, value: &Value, rgb: bool) -> Result<Value, String> {
     let m = real_matrix(value)?;
-    if m.data.len() > MAX_IMAGE_SAMPLES || m.data.iter().any(|x| !x.is_finite()) {
+    if m.len() > MAX_IMAGE_SAMPLES || m.real_data().iter().any(|x| !x.is_finite()) {
         return Err("image samples must be finite and at most 16 million".into());
     }
     let byte = |x: f64| x.round().clamp(0.0, 255.0) as u8;
@@ -212,9 +212,9 @@ fn write_pixels(path: &Path, value: &Value, rgb: bool) -> Result<Value, String> 
         let pixels = RgbImage::from_fn(w as u32, m.rows as u32, |x, y| {
             let r = y as usize * m.cols + x as usize;
             image::Rgb([
-                byte(m.data[r]),
-                byte(m.data[r + w]),
-                byte(m.data[r + 2 * w]),
+                byte(m.real_data()[r]),
+                byte(m.real_data()[r + w]),
+                byte(m.real_data()[r + 2 * w]),
             ])
         });
         let format = match ImageFormat::from_path(path).map_err(io_err)? {
@@ -226,7 +226,7 @@ fn write_pixels(path: &Path, value: &Value, rgb: bool) -> Result<Value, String> 
         let pixels = image::GrayImage::from_raw(
             m.cols as u32,
             m.rows as u32,
-            m.data.iter().copied().map(byte).collect(),
+            m.real_data().iter().copied().map(byte).collect(),
         )
         .ok_or("invalid grayscale matrix")?;
         (DynamicImage::ImageLuma8(pixels), ImageFormat::Bmp)
@@ -383,16 +383,16 @@ fn read_binary(path: &Path, kind: Format, opt: &[Value]) -> Result<Value, String
 fn write_binary(path: &Path, kind: Format, big: bool, value: &Value) -> Result<Value, String> {
     let m = real_matrix(value)?;
     let mut raw = Vec::with_capacity(
-        m.data
+        m.real_data()
             .len()
             .checked_mul(kind.width())
             .ok_or("binary output too large")?,
     );
-    for &x in &m.data {
+    for &x in &m.real_data() {
         kind.encode(x, big, &mut raw)?;
     }
     replace_table(path, &raw).map_err(io_err)?;
-    Ok(Value::num(m.data.len() as f64))
+    Ok(Value::num(m.len() as f64))
 }
 
 #[cfg(test)]

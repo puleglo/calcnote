@@ -16,7 +16,7 @@ fn transform(name: &str, values: &[Value]) -> Result<Value, String> {
     let [Value::Mat(m)] = values else {
         return Err(format!("{name} expects one vector"));
     };
-    if m.data.is_empty() || (m.rows != 1 && m.cols != 1) {
+    if m.is_empty() || (m.rows != 1 && m.cols != 1) {
         return Err(format!("{name} expects a nonempty vector"));
     }
     let half_spectrum = matches!(name, "fft" | "ifft" | "FFT" | "IFFT");
@@ -54,7 +54,7 @@ fn transform(name: &str, values: &[Value]) -> Result<Value, String> {
             planner.plan_fft_inverse(n).process(&mut fft_data, &mut output).map_err(|e| e.to_string())?;
             fft_data = output.into_iter().map(|x| Complex64::new(x, 0.0)).collect();
         } else {
-            let mut input = m.data.clone();
+            let mut input = m.real_data().clone();
             fft_data = vec![Complex64::default(); n / 2 + 1];
             planner.plan_fft_forward(n).process(&mut input, &mut fft_data).map_err(|e| e.to_string())?;
             if !engineering { for z in &mut fft_data { *z = z.conj(); } }

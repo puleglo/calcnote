@@ -124,8 +124,8 @@ fn read_table(path: &Path, format: TableFormat, rows: Option<usize>, cols: Optio
 
 fn write_table(path: &Path, value: &Value, sep: char, append: bool) -> Result<(), String> {
     let (data, cols) = match value {
-        Value::Mat(m) if !m.is_complex() && m.cols > 0 && m.rows > 0 => (m.data.as_slice(), m.cols),
-        Value::Num(x, _) => (std::slice::from_ref(x), 1),
+        Value::Mat(m) if !m.is_complex() && m.cols > 0 && m.rows > 0 => (m.real_data(), m.cols),
+        Value::Num(x, _) => (vec![*x], 1),
         _ => return Err("expected a nonempty real numeric table".into()),
     };
     let mut writer = csv::WriterBuilder::new().delimiter(sep as u8).from_writer(Vec::new());

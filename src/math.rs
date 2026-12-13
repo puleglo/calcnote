@@ -293,55 +293,144 @@ use std::path::PathBuf;
 
 // ---------------------------------------------------------------- values
 
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug)]
+enum MatrixStorage {
+    Real(faer::Mat<f64>),
+    Complex(faer::Mat<num_complex::Complex64>),
+}
+#[derive(Clone, Debug)]
 pub struct Matrix {
     pub rows: usize,
     pub cols: usize,
-    pub data: Vec<f64>,
-    pub imag: Option<Vec<f64>>,
+    storage: MatrixStorage,
     pub dims: Dims,
-    /// Came from a range variable: arithmetic is element by element.
     pub range: bool,
 }
-
+#[derive(serde::Serialize, serde::Deserialize)]
+struct MatrixWire {
+    rows: usize, cols: usize, data: Vec<f64>, imag: Option<Vec<f64>>, dims: Dims, range: bool,
+}
+impl serde::Serialize for Matrix {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        MatrixWire { rows: self.rows, cols: self.cols, data: self.real_data(), imag: self.imag_data(), dims: self.dims, range: self.range }.serialize(serializer)
+    }
+}
+impl<'de> serde::Deserialize<'de> for Matrix {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let w = MatrixWire::deserialize(deserializer)?;
+        let len = w.rows.checked_mul(w.cols).ok_or_else(|| serde::de::Error::custom("matrix size overflow"))?;
+        if w.data.len() != len || w.imag.as_ref().is_some_and(|im| im.len() != len) { return Err(serde::de::Error::custom("matrix data length mismatch")); }
+        let storage = if let Some(im) = w.imag {
+            MatrixStorage::Complex(faer::Mat::from_fn(w.rows,w.cols,|r,c| num_complex::Complex64::new(w.data[r*w.cols+c],im[r*w.cols+c])))
+        } else { MatrixStorage::Real(faer::Mat::from_fn(w.rows,w.cols,|r,c| w.data[r*w.cols+c])) };
+        Ok(Self { rows: w.rows, cols: w.cols, storage, dims: w.dims, range: w.range })
+    }
+}
 impl Matrix {
     pub fn real(rows: usize, cols: usize, data: Vec<f64>, dims: Dims) -> Self {
-        Self { rows, cols, data, imag: None, dims, range: false }
+        Self::from_faer_real(faer::Mat::from_fn(rows,cols,|r,c| data[r*cols+c]),dims,false)
     }
-
-    fn from_complex(rows: usize, cols: usize, values: impl IntoIterator<Item = Complex>, dims: Dims, range: bool) -> Self {
-        let mut data = Vec::with_capacity(rows.saturating_mul(cols));
-        let mut imag: Option<Vec<f64>> = None;
-        for z in values {
-            if z.im != 0.0 && imag.is_none() {
-                imag = Some(vec![0.0; data.len()]);
+    pub fn from_faer_real(mat: faer::Mat<f64>, dims: Dims, range: bool) -> Self {
+        Self { rows: mat.nrows(), cols: mat.ncols(), storage: MatrixStorage::Real(mat), dims, range }
+    }
+    pub fn from_faer_complex(mat: faer::Mat<num_complex::Complex64>, dims: Dims, range: bool) -> Self {
+        if (0..mat.nrows()).all(|r| (0..mat.ncols()).all(|c| mat[(r,c)].im == 0.0)) {
+            let mut real = faer::Mat::zeros(mat.nrows(),mat.ncols());
+            for r in 0..mat.nrows() { for c in 0..mat.ncols() { real[(r,c)] = mat[(r,c)].re; } }
+            Self::from_faer_real(real,dims,range)
+        } else { Self { rows: mat.nrows(), cols: mat.ncols(), storage: MatrixStorage::Complex(mat), dims, range } }
+    }
+    pub fn as_faer_real(&self) -> Option<faer::MatRef<'_, f64>> { if let MatrixStorage::Real(m) = &self.storage { Some(m.as_ref()) } else { None } }
+    pub fn as_faer_complex(&self) -> Option<faer::MatRef<'_, num_complex::Complex64>> { if let MatrixStorage::Complex(m) = &self.storage { Some(m.as_ref()) } else { None } }
+    pub fn len(&self) -> usize { self.rows * self.cols }
+    pub fn is_empty(&self) -> bool { self.len() == 0 }
+    pub fn is_complex(&self) -> bool { matches!(self.storage,MatrixStorage::Complex(_)) }
+    pub fn get(&self,r:usize,c:usize) -> f64 { match &self.storage { MatrixStorage::Real(m)=>m[(r,c)], MatrixStorage::Complex(m)=>m[(r,c)].re } }
+    pub fn get_imag(&self,r:usize,c:usize) -> f64 { match &self.storage { MatrixStorage::Real(_)=>0.0, MatrixStorage::Complex(m)=>m[(r,c)].im } }
+    fn at(&self,index:usize) -> Complex { Complex::new(self.get(index/self.cols,index%self.cols), self.get_imag(index/self.cols,index%self.cols)) }
+    fn complex_values(&self) -> impl Iterator<Item=Complex> + '_ { (0..self.len()).map(|i| self.at(i)) }
+    pub fn real_data(&self) -> Vec<f64> {
+        let mut out = Vec::with_capacity(self.len());
+        match &self.storage {
+            MatrixStorage::Real(m) => {
+                for r in 0..self.rows {
+                    for c in 0..self.cols {
+                        out.push(m[(r, c)]);
+                    }
+                }
             }
-            if let Some(im) = &mut imag {
-                im.push(z.im);
+            MatrixStorage::Complex(m) => {
+                for r in 0..self.rows {
+                    for c in 0..self.cols {
+                        out.push(m[(r, c)].re);
+                    }
+                }
             }
-            data.push(z.re);
         }
-        Self { rows, cols, data, imag, dims, range }
+        out
     }
-
-    pub fn is_complex(&self) -> bool {
-        self.imag.is_some()
+    pub fn imag_data(&self) -> Option<Vec<f64>> {
+        let MatrixStorage::Complex(m) = &self.storage else {
+            return None;
+        };
+        let mut out = Vec::with_capacity(self.len());
+        for r in 0..self.rows {
+            for c in 0..self.cols {
+                out.push(m[(r, c)].im);
+            }
+        }
+        Some(out)
     }
-
-    pub fn get(&self, r: usize, c: usize) -> f64 {
-        self.data[r * self.cols + c]
+    fn from_complex(rows:usize,cols:usize,values:impl IntoIterator<Item=Complex>,dims:Dims,range:bool)->Self {
+        let mut mat=faer::Mat::zeros(rows,cols);
+        for (i,z) in values.into_iter().enumerate() { mat[(i/cols,i%cols)]=num_complex::Complex64::new(z.re,z.im); }
+        Self::from_faer_complex(mat,dims,range)
     }
-
-    pub fn get_imag(&self, r: usize, c: usize) -> f64 {
-        self.imag.as_ref().map_or(0.0, |imag| imag[r * self.cols + c])
+    pub fn resize_grow(&mut self, rows: usize, cols: usize) {
+        if rows == self.rows && cols == self.cols {
+            return;
+        }
+        let rcap = if rows > self.rows { rows.next_power_of_two().max(8) } else { rows };
+        let ccap = if cols > self.cols { cols.next_power_of_two() } else { cols };
+        match &mut self.storage {
+            MatrixStorage::Real(m) => {
+                if rows > self.rows || cols > self.cols {
+                    m.reserve(rcap, ccap);
+                }
+                m.resize_with(rows, cols, |_, _| 0.0);
+            }
+            MatrixStorage::Complex(m) => {
+                if rows > self.rows || cols > self.cols {
+                    m.reserve(rcap, ccap);
+                }
+                m.resize_with(rows, cols, |_, _| num_complex::Complex64::new(0.0, 0.0));
+            }
+        }
+        self.rows = rows;
+        self.cols = cols;
     }
-
-    fn at(&self, index: usize) -> Complex {
-        Complex::new(self.data[index], self.imag.as_ref().map_or(0.0, |v| v[index]))
+    fn set_rc(&mut self,r:usize,c:usize,val:Complex) {
+        if val.im != 0.0 && !self.is_complex() { self.storage=MatrixStorage::Complex(dense(self).into_owned()); }
+        match &mut self.storage { MatrixStorage::Real(m)=>m[(r,c)]=val.re, MatrixStorage::Complex(m)=>m[(r,c)]=num_complex::Complex64::new(val.re,val.im) }
     }
+    fn normalize(&mut self) {
+        if self.is_complex() && self.complex_values().all(|z|z.im==0.0) { *self=Self::real_with_range(self.rows,self.cols,self.real_data(),self.dims,self.range); }
+    }
+    pub fn real_with_range(rows:usize,cols:usize,data:Vec<f64>,dims:Dims,range:bool)->Self { let mut m=Self::real(rows,cols,data,dims); m.range=range; m }
+}
 
-    fn complex_values(&self) -> impl Iterator<Item = Complex> + '_ {
-        (0..self.data.len()).map(|index| self.at(index))
+#[cfg(test)]
+mod matrix_serde_tests {
+    use super::*;
+    #[test]
+    fn legacy_row_major_json_roundtrip() {
+        for (rows,cols,data,imag) in [(2,3,vec![1.,2.,3.,4.,5.,6.],None),(2,2,vec![1.,2.,3.,4.],Some(vec![0.,2.,-3.,0.])),(0,3,vec![],None),(3,0,vec![],Some(vec![])),(1,2,vec![1.,2.],Some(vec![0.,0.]))] {
+            let old=serde_json::json!({"rows":rows,"cols":cols,"data":data,"imag":imag,"dims":NODIM,"range":true});
+            let m:Matrix=serde_json::from_value(old.clone()).unwrap();
+            assert_eq!(m.is_complex(),imag.is_some());
+            for i in 0..m.len() { assert_eq!(m.at(i).re,data[i]); assert_eq!(m.at(i).im,imag.as_ref().map_or(0.,|v|v[i])); }
+            assert_eq!(serde_json::to_value(&m).unwrap(),old);
+        }
     }
 }
 
@@ -386,7 +475,7 @@ impl Value {
         match self {
             Value::Num(v, d) => Ok((*v, 0.0, *d)),
             Value::Complex(re, im, d) => Ok((*re, *im, *d)),
-            Value::Mat(m) if m.data.len() == 1 => {
+            Value::Mat(m) if m.len() == 1 => {
                 let z = m.at(0);
                 Ok((z.re, z.im, m.dims))
             }
@@ -416,7 +505,7 @@ impl Value {
     pub fn to_vec(&self) -> Vec<f64> {
         match self {
             Value::Num(v, _) | Value::Complex(v, _, _) => vec![*v],
-            Value::Mat(m) => m.data.clone(),
+            Value::Mat(m) => m.real_data(),
             Value::Str(_) => vec![],
         }
     }
@@ -1385,16 +1474,14 @@ fn elementwise(a: &Value, b: &Value, dims: Dims, f: impl Fn(f64, f64) -> f64) ->
     }
     match (a, b) {
         (Value::Num(x, _), Value::Num(y, _)) => Ok(Value::Num(f(*x, *y), dims)),
-        (Value::Mat(m), Value::Num(y, _)) => Ok(Value::Mat(Matrix {
-            data: m.data.iter().map(|x| f(*x, *y)).collect(),
-            dims,
-            ..m.clone()
-        })),
-        (Value::Num(x, _), Value::Mat(m)) => Ok(Value::Mat(Matrix {
-            data: m.data.iter().map(|y| f(*x, *y)).collect(),
-            dims,
-            ..m.clone()
-        })),
+        (Value::Mat(m), Value::Num(y, _)) => {
+            let mr = m.as_faer_real().unwrap();
+            Ok(Value::Mat(Matrix::from_faer_real(faer::Mat::from_fn(m.rows, m.cols, |r, c| f(mr[(r, c)], *y)), dims, m.range)))
+        }
+        (Value::Num(x, _), Value::Mat(m)) => {
+            let mr = m.as_faer_real().unwrap();
+            Ok(Value::Mat(Matrix::from_faer_real(faer::Mat::from_fn(m.rows, m.cols, |r, c| f(*x, mr[(r, c)])), dims, m.range)))
+        }
         (Value::Mat(m), Value::Mat(n)) => {
             if m.rows != n.rows || m.cols != n.cols {
                 return Err(format!(
@@ -1402,14 +1489,9 @@ fn elementwise(a: &Value, b: &Value, dims: Dims, f: impl Fn(f64, f64) -> f64) ->
                     m.rows, m.cols, n.rows, n.cols
                 ));
             }
-            Ok(Value::Mat(Matrix {
-                rows: m.rows,
-                cols: m.cols,
-                data: m.data.iter().zip(&n.data).map(|(x, y)| f(*x, *y)).collect(),
-                dims,
-                imag: None,
-                range: m.range || n.range,
-            }))
+            let mr = m.as_faer_real().unwrap();
+            let nr = n.as_faer_real().unwrap();
+            Ok(Value::Mat(Matrix::from_faer_real(faer::Mat::from_fn(m.rows, m.cols, |r, c| f(mr[(r, c)], nr[(r, c)])), dims, m.range || n.range)))
         }
         _ => Err("expected numeric values".into()),
     }
@@ -1418,11 +1500,10 @@ fn elementwise(a: &Value, b: &Value, dims: Dims, f: impl Fn(f64, f64) -> f64) ->
 fn map(a: &Value, dims: Dims, f: impl Fn(f64) -> f64) -> Result<Value, String> {
     match a {
         Value::Num(x, _) => Ok(Value::Num(f(*x), dims)),
-        Value::Mat(m) if !m.is_complex() => Ok(Value::Mat(Matrix {
-            data: m.data.iter().map(|x| f(*x)).collect(),
-            dims,
-            ..m.clone()
-        })),
+        Value::Mat(m) if !m.is_complex() => {
+            let mr = m.as_faer_real().unwrap();
+            Ok(Value::Mat(Matrix::from_faer_real(faer::Mat::from_fn(m.rows, m.cols, |r, c| f(mr[(r, c)])), dims, m.range)))
+        }
         _ => Err("expected real numeric values".into()),
     }
 }
@@ -1483,7 +1564,7 @@ fn mul(a: &Value, b: &Value) -> Result<Value, String> {
                         .fold(Complex::default(), |acc, (a, b)| acc + a * b);
                     return Ok(Value::from_complex(sum, dims));
                 }
-                let s = m.data.iter().zip(&n.data).map(|(x, y)| x * y).sum();
+                let s = (0..m.rows).map(|r| m.get(r,0) * n.get(r,0)).sum();
                 return Ok(Value::Num(s, dims));
             }
             if m.cols != n.rows {
@@ -1491,10 +1572,10 @@ fn mul(a: &Value, b: &Value) -> Result<Value, String> {
             }
             let _parallelism = adaptive_faer(m.rows.max(n.rows), m.cols.max(n.cols));
             if m.is_complex() || n.is_complex() {
-                return Ok(Value::Mat(from_dense((&dense(m) * &dense(n)).as_ref(), dims)));
+                return Ok(Value::Mat(Matrix::from_faer_complex(dense(m).as_ref().as_ref() * dense(n).as_ref().as_ref(), dims, false)));
             }
-            let product = &dense_real(m) * &dense_real(n);
-            return Ok(Value::Mat(Matrix::real(m.rows,n.cols,real_data(product.as_ref()),dims)));
+            let product = dense_real(m) * dense_real(n);
+            return Ok(Value::Mat(Matrix::from_faer_real(product,dims,false)));
         }
     }
     if a.is_complex() || b.is_complex() {
@@ -1538,30 +1619,37 @@ fn adaptive_faer(rows: usize, cols: usize) -> FaerParallelism {
     FaerParallelism { previous, _lock: lock }
 }
 
-fn dense_real(m: &Matrix) -> faer::Mat<f64> {
-    faer::Mat::from_fn(m.rows, m.cols, |i,j| m.get(i,j))
+fn dense_real(m: &Matrix) -> faer::MatRef<'_, f64> { m.as_faer_real().expect("real matrix") }
+fn dense(m: &Matrix) -> std::borrow::Cow<'_, faer::Mat<num_complex::Complex64>> {
+    match &m.storage {
+        MatrixStorage::Complex(a) => std::borrow::Cow::Borrowed(a),
+        MatrixStorage::Real(a) => {
+            let mut out=faer::Mat::zeros(m.rows,m.cols);
+            for r in 0..m.rows { for c in 0..m.cols { out[(r,c)]=num_complex::Complex64::new(a[(r,c)],0.0); } }
+            std::borrow::Cow::Owned(out)
+        }
+    }
 }
-fn dense(m: &Matrix) -> faer::Mat<num_complex::Complex64> {
-    faer::Mat::from_fn(m.rows, m.cols, |i,j| {
-        let z=m.at(i*m.cols+j); num_complex::Complex64::new(z.re,z.im)
-    })
-}
-fn from_dense(a: faer::MatRef<'_, num_complex::Complex64>, dims: Dims) -> Matrix {
-    Matrix::from_complex(a.nrows(), a.ncols(), (0..a.nrows()).flat_map(|i| (0..a.ncols()).map(move |j| Complex::new(a[(i,j)].re,a[(i,j)].im))), dims, false)
-}
+fn from_dense(a: faer::MatRef<'_, num_complex::Complex64>, dims: Dims) -> Matrix { Matrix::from_faer_complex(a.to_owned(),dims,false) }
 fn real_data(a: faer::MatRef<'_, f64>) -> Vec<f64> {
     (0..a.nrows()).flat_map(|i| (0..a.ncols()).map(move |j| a[(i,j)])).collect()
 }
 fn dense_solve(a: &Matrix, b: &Matrix) -> Result<Matrix,String> {
     let _parallelism = adaptive_faer(a.rows, a.cols);
+    let dims=dims_add(&b.dims,&a.dims,-1.0);
+    if let (Some(a),Some(b))=(a.as_faer_real(),b.as_faer_real()) {
+        let lu=a.partial_piv_lu();
+        if (0..a.nrows()).any(|i| lu.U()[(i,i)].abs()<1e-300) { return Err("matrix is singular".into()); }
+        return Ok(Matrix::from_faer_real(lu.solve(b),dims,false));
+    }
     let lu=dense(a).partial_piv_lu();
     if (0..a.rows).any(|i| lu.U()[(i,i)].norm()<1e-300) { return Err("matrix is singular".into()); }
-    Ok(from_dense(lu.solve(dense(b)).as_ref(),dims_add(&b.dims,&a.dims,-1.0)))
+    Ok(Matrix::from_faer_complex(lu.solve(dense(b).as_ref().as_ref()),dims,false))
 }
 
 fn invert(m: &Matrix) -> Result<Matrix, String> {
     if m.rows != m.cols { return Err("only square matrices can be inverted".into()); }
-    dense_solve(m, &Matrix::real(m.rows,m.cols,identity_data(m.rows),NODIM))
+    dense_solve(m, &Matrix::from_faer_real(faer::Mat::identity(m.rows,m.cols),NODIM,false))
 }
 
 fn det(m: &Matrix) -> Result<f64, String> {
@@ -1575,20 +1663,20 @@ fn transpose(m: &Matrix) -> Matrix {
         let values = (0..m.cols).flat_map(|c| (0..m.rows).map(move |r| m.at(r * m.cols + c)));
         return Matrix::from_complex(m.cols, m.rows, values, m.dims, false);
     }
-    let mut data = vec![0.0; m.data.len()];
+    let mut data = vec![0.0; m.len()];
     for i in 0..m.rows {
         for j in 0..m.cols {
             data[j * m.rows + i] = m.get(i, j);
         }
     }
-    Matrix { rows: m.cols, cols: m.rows, data, dims: m.dims, imag: None, range: false }
+    Matrix::real_with_range(m.cols, m.rows, data, m.dims, false)
 }
 
 fn pow(a: &Value, b: &Value) -> Result<Value, String> {
     if !is_dimless(&b.dims()) {
         return Err("an exponent must not have units".into());
     }
-    if matches!(b, Value::Mat(m) if m.data.len() != 1) && is_dimless(&a.dims()) {
+    if matches!(b, Value::Mat(m) if m.len() != 1) && is_dimless(&a.dims()) {
         return zip_complex(a, b, NODIM, Complex::pow);
     }
     let e = b.as_complex()?;
@@ -1648,7 +1736,7 @@ fn range_value(a: f64, step: f64, b: f64, dims: Dims) -> Result<Value, String> {
         return Err("range is too long".into());
     }
     let data: Vec<f64> = (0..n).map(|k| a + step * k as f64).collect();
-    Ok(Value::Mat(Matrix { rows: n, cols: 1, data, dims, imag: None, range: true }))
+    Ok(Value::Mat(Matrix::real_with_range(n, 1, data, dims, true)))
 }
 
 // ---------------------------------------------------------------- evaluation
@@ -1868,7 +1956,7 @@ pub fn eval(e: &Expr, env: &Env) -> Result<Value, String> {
                     if r < 0 {
                         return Err(format!("index {r_raw} is below ORIGIN ({origin})"));
                     }
-                    if r as usize >= m.data.len() {
+                    if r as usize >= m.len() {
                         return Err(format!("index {r_raw} is outside the vector"));
                     }
                     out.push(m.at(r as usize));
@@ -2100,13 +2188,8 @@ pub fn assign_index(name: &str, indices: &[Expr], expr: &Expr, env: &mut Env) ->
         return Err("assignment requires a nonempty index".into());
     }
 
-    let mut mat = match env.get_var(name) {
-        Some(Binding::Val(Value::Mat(m))) => m.clone(),
-        _ => Matrix { rows: 0, cols: 0, data: vec![], dims: NODIM, imag: None, range: false },
-    };
-
     fn set_elem(mat: &mut Matrix, r: usize, c: usize, val: Complex, dims: Dims) -> Result<(), String> {
-        if mat.data.is_empty() {
+        if mat.is_empty() {
             mat.dims = dims;
         } else if !dims_eq(&mat.dims, &dims) {
             return Err("matrix elements must have matching units".into());
@@ -2116,39 +2199,17 @@ pub fn assign_index(name: &str, indices: &[Expr], expr: &Expr, env: &mut Env) ->
         if new_rows.saturating_mul(new_cols) > 250_000 {
             return Err("matrix exceeds maximum size (250,000 elements)".into());
         }
-        if new_cols == mat.cols {
-            if new_rows != mat.rows {
-                mat.data.resize(new_rows * new_cols, 0.0);
-                if let Some(im) = &mut mat.imag {
-                    im.resize(new_rows * new_cols, 0.0);
-                }
-                mat.rows = new_rows;
-            }
-        } else {
-            let grow = |data: &[f64]| {
-                let mut next = vec![0.0; new_rows * new_cols];
-                for rr in 0..mat.rows {
-                    let old_start = rr * mat.cols;
-                    let new_start = rr * new_cols;
-                    next[new_start..new_start + mat.cols].copy_from_slice(&data[old_start..old_start + mat.cols]);
-                }
-                next
-            };
-            mat.data = grow(&mat.data);
-            mat.imag = mat.imag.as_deref().map(grow);
-            mat.rows = new_rows;
-            mat.cols = new_cols;
-        }
-        let index = r * mat.cols + c;
-        mat.data[index] = val.re;
-        if val.im != 0.0 || mat.imag.is_some() {
-            mat.imag.get_or_insert_with(|| vec![0.0; new_rows * new_cols])[index] = val.im;
-        }
+        mat.resize_grow(new_rows, new_cols);
+        mat.set_rc(r, c, val);
         Ok(())
     }
 
     let range_bound = var0.is_some() || var1.is_some();
     if range_bound && idx0_vals.len() > 1 || idx1_vals.as_ref().is_some_and(|v| v.len() > 1) {
+        let mut mat = match env.get_var(name) {
+            Some(Binding::Val(Value::Mat(m))) => m.clone(),
+            _ => Matrix::real_with_range(0, 0, vec![], NODIM, false),
+        };
         let mut local = env.clone();
         for raw0 in idx0_vals {
             let i0_raw = raw0.round() as i64;
@@ -2183,35 +2244,57 @@ pub fn assign_index(name: &str, indices: &[Expr], expr: &Expr, env: &mut Env) ->
                 }
             }
         }
+        mat.normalize();
+        let out = Value::Mat(mat);
+        env.vars.insert(name.to_string(), Binding::Val(out.clone()));
+        Ok(out)
     } else {
-        // Scalar index fast path (avoids cloning `env` inside tight `for` loops).
+        // Scalar index fast path (mutates local matrix in-place without cloning inside tight `for` loops).
         let i0_raw = idx0_vals[0].round() as i64;
         let i0 = i0_raw - origin;
         if i0 < 0 {
             return Err(format!("index {i0_raw} is below ORIGIN ({origin})"));
         }
-        let v = eval(expr, env)?;
-        let s = v.as_complex()?;
-        if let Some(vals1) = &idx1_vals {
+        let c_idx = if let Some(vals1) = &idx1_vals {
             let i1_raw = vals1[0].round() as i64;
             let i1 = i1_raw - origin;
             if i1 < 0 {
                 return Err(format!("index {i1_raw} is below ORIGIN ({origin})"));
             }
-            set_elem(&mut mat, i0 as usize, i1 as usize, s, v.dims())?;
-        } else if mat.rows == 1 && mat.cols > 1 {
-            set_elem(&mut mat, 0, i0 as usize, s, v.dims())?;
+            Some(i1 as usize)
         } else {
-            set_elem(&mut mat, i0 as usize, 0, s, v.dims())?;
+            None
+        };
+        let v = eval(expr, env)?;
+        let s = v.as_complex()?;
+        let v_dims = v.dims();
+        if let Some(Binding::Val(Value::Mat(mat))) = env.vars.get_mut(name) {
+            if let Some(ci) = c_idx {
+                set_elem(mat, i0 as usize, ci, s, v_dims)?;
+            } else if mat.rows == 1 && mat.cols > 1 {
+                set_elem(mat, 0, i0 as usize, s, v_dims)?;
+            } else {
+                set_elem(mat, i0 as usize, 0, s, v_dims)?;
+            }
+            mat.normalize();
+            return Ok(Value::Mat(mat.clone()));
         }
+        let mut mat = match env.get_var(name) {
+            Some(Binding::Val(Value::Mat(m))) => m.clone(),
+            _ => Matrix::real_with_range(0, 0, vec![], NODIM, false),
+        };
+        if let Some(ci) = c_idx {
+            set_elem(&mut mat, i0 as usize, ci, s, v_dims)?;
+        } else if mat.rows == 1 && mat.cols > 1 {
+            set_elem(&mut mat, 0, i0 as usize, s, v_dims)?;
+        } else {
+            set_elem(&mut mat, i0 as usize, 0, s, v_dims)?;
+        }
+        mat.normalize();
+        let out = Value::Mat(mat);
+        env.vars.insert(name.to_string(), Binding::Val(out.clone()));
+        Ok(out)
     }
-
-    if mat.imag.as_ref().is_some_and(|im| im.iter().all(|&x| x == 0.0)) {
-        mat.imag = None;
-    }
-    let out = Value::Mat(mat);
-    env.vars.insert(name.to_string(), Binding::Val(out.clone()));
-    Ok(out)
 }
 
 fn exec_prog_stmt(stmt: &ProgStmt, local_env: &mut Env) -> Result<ProgFlow, String> {
@@ -2471,13 +2554,13 @@ fn special(name: &str, args: &[Expr], env: &Env) -> Option<Result<Value, String>
             let c = eval(&args[0], env)?;
             let truth = |z: Complex| z.re != 0.0 || z.im != 0.0;
             if let Value::Mat(cm) = &c {
-                if cm.data.len() != 1 {
+                if cm.len() != 1 {
                     let mask: Vec<_> = cm.complex_values().map(truth).collect();
                     let yes = mask.contains(&true).then(|| eval(&args[1], env)).transpose()?;
                     let no = mask.contains(&false).then(|| eval(&args[2], env)).transpose()?;
                     let dims = yes.as_ref().or(no.as_ref()).map_or(NODIM, Value::dims);
                     let pick = |value: &Value, k| match value {
-                        Value::Mat(m) if !m.data.is_empty() => Ok(m.at(if k < m.data.len() { k } else { 0 })),
+                        Value::Mat(m) if !m.is_empty() => Ok(m.at(if k < m.len() { k } else { 0 })),
                         Value::Mat(_) => Ok(Complex::new(f64::NAN, 0.0)),
                         _ => value.as_complex(),
                     };
@@ -2538,16 +2621,16 @@ fn fit_basis(args: &[Expr], env: &Env) -> Result<Value, String> {
     for value in xs {
         let basis = sample_user_function(&name, &[Value::Num(value, x.dims())], env)?;
         let Value::Mat(basis) = basis else { return Err("linfit basis must be a column vector".into()); };
-        if basis.is_complex() || basis.cols != 1 || basis.data.is_empty() || !basis.data.iter().all(|v| v.is_finite())
+        if basis.is_complex() || basis.cols != 1 || basis.is_empty() || !basis.real_data().iter().all(|v| v.is_finite())
             || !is_dimless(&basis.dims) || (cols != 0 && cols != basis.rows)
         {
             return Err("linfit requires a fixed-size column of finite, dimensionless basis functions".into());
         }
         cols = basis.rows;
-        design.extend(basis.data);
+        design.extend(basis.real_data());
     }
     let data = least_squares(design, ys.len(), cols, &ys)?;
-    Ok(Value::Mat(Matrix { rows: cols, cols: 1, data, dims: y.dims(), imag: None, range: false }))
+    Ok(Value::Mat(Matrix::real_with_range(cols, 1, data, y.dims(), false)))
 }
 
 fn matrix_count(arg: &Expr, what: &str, env: &Env) -> Result<usize, String> {
@@ -2577,7 +2660,7 @@ fn sample_matrix(
             data.push(value.scalar()?);
         }
     }
-    Ok(Value::Mat(Matrix { rows, cols, data, dims: dims.unwrap_or(NODIM), imag: None, range: false }))
+    Ok(Value::Mat(Matrix::real_with_range(rows, cols, data, dims.unwrap_or(NODIM), false)))
 }
 
 fn generate_matrix(args: &[Expr], env: &Env) -> Result<Value, String> {
@@ -2675,7 +2758,7 @@ fn gradient(args: &[Expr], env: &Env) -> Result<Value, String> {
         }
         data.push(value.scalar()?);
     }
-    Ok(Value::Mat(Matrix { rows: data.len(), cols: 1, data, dims: dims.unwrap_or(NODIM), imag: None, range: false }))
+    Ok(Value::Mat(Matrix::real_with_range(data.len(), 1, data, dims.unwrap_or(NODIM), false)))
 }
 
 fn limit_side(expr: &Expr, var: &str, at: f64, dims: Dims, side: f64, env: &Env) -> Result<Value, String> {
@@ -2793,13 +2876,13 @@ fn solve_ode_rk4(args: &[Expr], env: &Env) -> Result<Value, String> {
     let mut f_env = Env::child_of(func.env.clone(), env.trace_log.clone());
     f_env.funcs.insert(fn_name.to_string(), func.clone());
     let eval_deriv = |t: f64, y: &[f64], f_env: &mut Env| -> Result<Vec<f64>, String> {
-        let y_mat = Matrix { rows: m, cols: 1, data: y.to_vec(), dims: NODIM, imag: None, range: false };
+        let y_mat = Matrix::real_with_range(m, 1, y.to_vec(), NODIM, false);
         f_env.vars.insert(func.params[0].clone(), Binding::Val(Value::num(t)));
         f_env.vars.insert(func.params[1].clone(), Binding::Val(Value::Mat(y_mat)));
         let dv = eval(&func.body, f_env)?;
         let out = match dv {
             Value::Num(x, _) if m == 1 => vec![x],
-            Value::Mat(dm) if !dm.is_complex() && dm.data.len() == m => dm.data,
+            Value::Mat(dm) if !dm.is_complex() && dm.len() == m => dm.real_data(),
             _ => return Err(format!("{fn_name} must return a {m}-element vector")),
         };
         Ok(out)
@@ -2836,7 +2919,7 @@ fn solve_ode_rk4(args: &[Expr], env: &Env) -> Result<Value, String> {
         data.extend_from_slice(&y);
     }
 
-    Ok(Value::Mat(Matrix { rows: npoints + 1, cols, data, dims: NODIM, imag: None, range: false }))
+    Ok(Value::Mat(Matrix::real_with_range(npoints + 1, cols, data, NODIM, false)))
 }
 
 pub fn bind_odesolve(name: &str, expr: &Expr, env: &mut Env) -> Option<Result<String, String>> {
@@ -3008,12 +3091,13 @@ fn call(name: &str, args: &[Expr], env: &Env) -> Result<Value, String> {
         }
     };
     let column = |data: Vec<f64>, dims| {
-        Value::Mat(Matrix { rows: data.len(), cols: 1, data, dims, imag: None, range: false })
+        Value::Mat(Matrix::real_with_range(data.len(), 1, data, dims, false))
     };
+    let vector_data: Vec<Vec<f64>> = vals.iter().map(Value::to_vec).collect();
     let vector = |index: usize| -> Result<&[f64], String> {
         match &vals[index] {
-            Value::Num(x, _) => Ok(std::slice::from_ref(x)),
-            Value::Mat(m) if m.rows == 1 || m.cols == 1 => Ok(&m.data),
+            Value::Num(_, _) => Ok(&vector_data[index]),
+            Value::Mat(m) if m.rows == 1 || m.cols == 1 => Ok(&vector_data[index]),
             _ => Err(format!("{name} expects vectors")),
         }
     };
@@ -3427,7 +3511,7 @@ fn call(name: &str, args: &[Expr], env: &Env) -> Result<Value, String> {
                     data.push(m.get(r, c));
                 }
             }
-            Ok(Value::Mat(Matrix { rows, cols, data, dims: m.dims, imag: None, range: false }))
+            Ok(Value::Mat(Matrix::real_with_range(rows, cols, data, m.dims, false)))
         }
         "augment" => {
             if vals.is_empty() {
@@ -3453,7 +3537,7 @@ fn call(name: &str, args: &[Expr], env: &Env) -> Result<Value, String> {
                     }
                 }
             }
-            Ok(Value::Mat(Matrix { rows, cols, data, dims, imag: None, range: false }))
+            Ok(Value::Mat(Matrix::real_with_range(rows, cols, data, dims, false)))
         }
         "stack" => {
             if vals.is_empty() {
@@ -3473,16 +3557,16 @@ fn call(name: &str, args: &[Expr], env: &Env) -> Result<Value, String> {
             let rows: usize = mats.iter().map(|m| m.rows).sum();
             let mut data = Vec::with_capacity(rows * cols);
             for m in &mats {
-                data.extend_from_slice(&m.data);
+                data.extend_from_slice(&m.real_data());
             }
-            Ok(Value::Mat(Matrix { rows, cols, data, dims, imag: None, range: false }))
+            Ok(Value::Mat(Matrix::real_with_range(rows, cols, data, dims, false)))
         }
         "reverse" => {
             need(1)?;
             let m = mat(&vals[0]);
-            let mut data = Vec::with_capacity(m.data.len());
+            let mut data = Vec::with_capacity(m.len());
             if m.rows == 1 {
-                data.extend(m.data.iter().rev().copied());
+                data.extend(m.real_data().iter().rev().copied());
             } else {
                 for r in (0..m.rows).rev() {
                     for c in 0..m.cols {
@@ -3490,7 +3574,7 @@ fn call(name: &str, args: &[Expr], env: &Env) -> Result<Value, String> {
                     }
                 }
             }
-            Ok(Value::Mat(Matrix { rows: m.rows, cols: m.cols, data, dims: m.dims, imag: None, range: false }))
+            Ok(Value::Mat(Matrix::real_with_range(m.rows, m.cols, data, m.dims, false)))
         }
         "sort" => {
             need(1)?;
@@ -3498,9 +3582,9 @@ fn call(name: &str, args: &[Expr], env: &Env) -> Result<Value, String> {
             if m.rows > 1 && m.cols > 1 {
                 return Err("sort requires a vector (use csort or rsort for matrices)".into());
             }
-            let mut data = m.data.clone();
+            let mut data = m.real_data();
             data.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-            Ok(Value::Mat(Matrix { rows: m.rows, cols: m.cols, data, dims: m.dims, imag: None, range: false }))
+            Ok(Value::Mat(Matrix::real_with_range(m.rows, m.cols, data, m.dims, false)))
         }
         "csort" => {
             need(2)?;
@@ -3513,13 +3597,13 @@ fn call(name: &str, args: &[Expr], env: &Env) -> Result<Value, String> {
             let col = c as usize;
             let mut order: Vec<usize> = (0..m.rows).collect();
             order.sort_by(|&a, &b| m.get(a, col).partial_cmp(&m.get(b, col)).unwrap_or(std::cmp::Ordering::Equal));
-            let mut data = Vec::with_capacity(m.data.len());
+            let mut data = Vec::with_capacity(m.len());
             for r in order {
                 for j in 0..m.cols {
                     data.push(m.get(r, j));
                 }
             }
-            Ok(Value::Mat(Matrix { rows: m.rows, cols: m.cols, data, dims: m.dims, imag: None, range: false }))
+            Ok(Value::Mat(Matrix::real_with_range(m.rows, m.cols, data, m.dims, false)))
         }
         "rsort" => {
             need(2)?;
@@ -3532,13 +3616,13 @@ fn call(name: &str, args: &[Expr], env: &Env) -> Result<Value, String> {
             let row = r as usize;
             let mut order: Vec<usize> = (0..m.cols).collect();
             order.sort_by(|&a, &b| m.get(row, a).partial_cmp(&m.get(row, b)).unwrap_or(std::cmp::Ordering::Equal));
-            let mut data = Vec::with_capacity(m.data.len());
+            let mut data = Vec::with_capacity(m.len());
             for i in 0..m.rows {
                 for &c in &order {
                     data.push(m.get(i, c));
                 }
             }
-            Ok(Value::Mat(Matrix { rows: m.rows, cols: m.cols, data, dims: m.dims, imag: None, range: false }))
+            Ok(Value::Mat(Matrix::real_with_range(m.rows, m.cols, data, m.dims, false)))
         }
         "diag" => {
             need(1)?;
@@ -3546,22 +3630,22 @@ fn call(name: &str, args: &[Expr], env: &Env) -> Result<Value, String> {
             if m.is_complex() {
                 let a=dense(&m);
                 let d=if m.rows==1 || m.cols==1 {
-                    let n=m.data.len();
+                    let n=m.len();
                     faer::Mat::from_fn(n,n,|i,j| if i==j {let z=m.at(i); num_complex::Complex64::new(z.re,z.im)} else {num_complex::Complex64::new(0.0,0.0)})
                 } else {faer::Mat::from_fn(m.rows.min(m.cols),1,|i,_| a[(i,i)])};
                 return Ok(Value::Mat(from_dense(d.as_ref(),m.dims)));
             }
             if m.rows == 1 || m.cols == 1 {
-                let n = m.data.len();
+                let n = m.len();
                 let mut data = vec![0.0; n * n];
                 for i in 0..n {
-                    data[i * n + i] = m.data[i];
+                    data[i * n + i] = m.real_data()[i];
                 }
-                Ok(Value::Mat(Matrix { rows: n, cols: n, data, dims: m.dims, imag: None, range: false }))
+                Ok(Value::Mat(Matrix::real_with_range(n, n, data, m.dims, false)))
             } else {
                 let n = m.rows.min(m.cols);
                 let data = (0..n).map(|i| m.get(i, i)).collect();
-                Ok(Value::Mat(Matrix { rows: n, cols: 1, data, dims: m.dims, imag: None, range: false }))
+                Ok(Value::Mat(Matrix::real_with_range(n, 1, data, m.dims, false)))
             }
         }
         "tr" => {
@@ -3610,7 +3694,7 @@ fn call(name: &str, args: &[Expr], env: &Env) -> Result<Value, String> {
             need(1)?;
             let n = vals[0].plain_scalar("the size")?.clamp(1.0, 500.0) as usize;
             let data = (0..n * n).map(|k| if k / n == k % n { 1.0 } else { 0.0 }).collect();
-            Ok(Value::Mat(Matrix { rows: n, cols: n, data, dims: NODIM, imag: None, range: false }))
+            Ok(Value::Mat(Matrix::real_with_range(n, n, data, NODIM, false)))
         }
         "dot" => {
             need(2)?;
@@ -3629,14 +3713,7 @@ fn call(name: &str, args: &[Expr], env: &Env) -> Result<Value, String> {
             if a.len() != 3 || b.len() != 3 {
                 return Err("cross product needs two 3-element vectors".into());
             }
-            Ok(Value::Mat(Matrix {
-                rows: 3,
-                cols: 1,
-                data: vec![a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
-                dims: dims_add(&vals[0].dims(), &vals[1].dims(), 1.0),
-                imag: None,
-                range: false,
-            }))
+            Ok(Value::Mat(Matrix::real_with_range(3, 1, vec![a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], dims_add(&vals[0].dims(), &vals[1].dims(), 1.0), false)))
         }
         "norm" | "norme" => {
             need(1)?;
@@ -3851,7 +3928,7 @@ fn call(name: &str, args: &[Expr], env: &Env) -> Result<Value, String> {
             if found.is_empty() {
                 return Err("no match found in lookup".into());
             }
-            Ok(Value::Mat(Matrix { rows: found.len(), cols: 1, data: found, dims: vals[2].dims(), imag: None, range: false }))
+            Ok(Value::Mat(Matrix::real_with_range(found.len(), 1, found, vals[2].dims(), false)))
         }
         "match" => {
             need(2)?;
@@ -3867,7 +3944,7 @@ fn call(name: &str, args: &[Expr], env: &Env) -> Result<Value, String> {
             let m = mat(&vals[1]);
             if m.rows == 1 || m.cols == 1 {
                 let mut found = vec![];
-                for (k, x) in m.data.iter().enumerate() {
+                for (k, x) in m.real_data().iter().enumerate() {
                     let tol = 1e-9 * (1.0 + z.abs().max(x.abs()));
                     if (*x - z).abs() <= tol {
                         found.push(k as f64 + origin);
@@ -3876,7 +3953,7 @@ fn call(name: &str, args: &[Expr], env: &Env) -> Result<Value, String> {
                 if found.is_empty() {
                     return Err("no match found".into());
                 }
-                Ok(Value::Mat(Matrix { rows: found.len(), cols: 1, data: found, dims: NODIM, imag: None, range: false }))
+                Ok(Value::Mat(Matrix::real_with_range(found.len(), 1, found, NODIM, false)))
             } else {
                 let mut found = vec![];
                 for r in 0..m.rows {
@@ -3892,7 +3969,7 @@ fn call(name: &str, args: &[Expr], env: &Env) -> Result<Value, String> {
                 if found.is_empty() {
                     return Err("no match found".into());
                 }
-                Ok(Value::Mat(Matrix { rows: found.len() / 2, cols: 2, data: found, dims: NODIM, imag: None, range: false }))
+                Ok(Value::Mat(Matrix::real_with_range(found.len() / 2, 2, found, NODIM, false)))
             }
         }
         "linspace" => {
@@ -3901,7 +3978,7 @@ fn call(name: &str, args: &[Expr], env: &Env) -> Result<Value, String> {
             let b = vals[1].scalar()?;
             let n = vals[2].plain_scalar("the count")?.clamp(2.0, 1e6) as usize;
             let data = (0..n).map(|k| a + (b - a) * k as f64 / (n - 1) as f64).collect();
-            Ok(Value::Mat(Matrix { rows: n, cols: 1, data, dims: vals[0].dims(), imag: None, range: false }))
+            Ok(Value::Mat(Matrix::real_with_range(n, 1, data, vals[0].dims(), false)))
         }
         "logspace" => {
             need(3)?;
@@ -4073,6 +4150,82 @@ fn matrix_norm(data: &[f64], rows: usize, cols: usize, name: &str) -> f64 {
     }
 }
 
+// Assemble combined decomposition factors directly in native storage.
+fn assemble_matrix<T: faer::traits::ComplexField>(rows: usize, cols: usize, mut value: impl FnMut(usize,usize)->T) -> faer::Mat<T> {
+    let mut out=faer::Mat::zeros(rows,cols);
+    for c in 0..cols { for r in 0..rows { out[(r,c)]=value(r,c); } }
+    out
+}
+fn matrix_algorithm_real(name: &str, m: &Matrix) -> Result<Value, String> {
+    let (rows,cols)=(m.rows,m.cols);
+    if rows==0 || cols==0 || !m.complex_values().all(|z| z.re.is_finite() && z.im.is_finite()) {
+        return Err(format!("{name} requires a nonempty finite matrix"));
+    }
+    if matches!(name,"lu"|"cholesky"|"eigenvals"|"eigenvecs") && rows!=cols { return Err(format!("{name} requires a square matrix")); }
+    if matches!(name,"lu"|"qr"|"svd") && !is_dimless(&m.dims) { return Err(format!("{name} requires a dimensionless matrix to combine the factors")); }
+    let a=m.as_faer_real().unwrap();
+    let output=|a: faer::Mat<f64>,d| Ok(Value::Mat(Matrix::from_faer_real(a,d,false)));
+    match name {
+        "rank"|"rref" => {
+            if m.is_complex() { return Err(format!("{name} requires a real matrix")); }
+            let scale=m.real_data().iter().map(|x| x.abs()).fold(0.0,f64::max);
+            let scale=if scale==0.0 {1.0} else {scale};
+            let mut data:Vec<_>=m.real_data().iter().map(|x| x/scale).collect();
+            let rank=matrix_rref(&mut data,rows,cols,f64::EPSILON*rows.max(cols) as f64*8.0);
+            if name=="rank" { Ok(Value::num(rank as f64)) } else { Ok(Value::Mat(Matrix::real(rows,cols,data,NODIM))) }
+        }
+        "lu" => {
+            let lu=a.partial_piv_lu();
+            let (p,_)=lu.P().arrays();
+            output(assemble_matrix(rows,3*cols,|i,j| {
+                if j<cols { if p[i]==j {1.0} else {0.0} }
+                else if j<2*cols { lu.L()[(i,j-cols)] } else { lu.U()[(i,j-2*cols)] }
+            }),NODIM)
+        }
+        "qr" => {
+            let qr=a.qr(); let q=qr.compute_Q(); let r=qr.R();
+            output(assemble_matrix(rows,rows+cols,|i,j| if j<rows {q[(i,j)]} else if i<r.nrows() {r[(i,j-rows)]} else {0.0}),NODIM)
+        }
+        "cholesky" => {
+            let tol=f64::EPSILON*rows as f64*8.0*a.norm_max();
+            if (0..rows).any(|i| (0..rows).any(|j| (a[(i,j)]-a[(j,i)]).abs()>tol)) { return Err("cholesky requires a symmetric matrix".into()); }
+            let c=a.llt(faer::Side::Lower).map_err(|_| "cholesky requires a positive definite matrix")?;
+            output(c.L().to_owned(),dims_scale(&m.dims,0.5))
+        }
+        _ => {
+            let svd=a.thin_svd().map_err(|_| "singular value decomposition did not converge")?;
+            let k=rows.min(cols);
+            let sigma:Vec<_>=(0..k).map(|i| svd.S()[i]).collect();
+            if name=="svds" { return Ok(Value::Mat(Matrix::from_faer_real(assemble_matrix(k,1,|i,_| sigma[i]),m.dims,false))); }
+            if name=="svd" {
+                return output(assemble_matrix(rows+k+cols,k,|i,j| {
+                    if i<rows {svd.U()[(i,j)]} else if i<rows+k {if i-rows==j {svd.S()[j]} else {0.0}} else {svd.V()[(i-rows-k,j)]}
+                }),NODIM);
+            }
+            let singular=sigma[k-1]<=f64::EPSILON*rows.max(cols) as f64*8.0*sigma[0];
+            if name!="geninv" && singular { return Ok(Value::num(f64::INFINITY)); }
+            if name=="cond2" { return Ok(Value::num(sigma[0]/sigma[k-1])); }
+            let inverse=svd.pseudoinverse();
+            if name=="geninv" { output(inverse,dims_scale(&m.dims,-1.0)) }
+            else { Ok(Value::num(matrix_norm(&m.real_data(),rows,cols,name)*matrix_norm(&Matrix::from_faer_real(inverse,NODIM,false).real_data(),cols,rows,name))) }
+        }
+    }
+}
+
+fn matrix_eigen(name:&str,m:&Matrix)->Result<Value,String> {
+ let (rows,cols)=(m.rows,m.cols);
+ let output=|a,d| Ok(Value::Mat(Matrix::from_faer_complex(a,d,false)));
+            let e=if let Some(a)=m.as_faer_real() { a.eigen() } else { m.as_faer_complex().unwrap().eigen() }.map_err(|_| "eigenvalue decomposition did not converge")?;
+            let norm=if let Some(a)=m.as_faer_real() {a.norm_max()} else {m.as_faer_complex().unwrap().norm_max()};
+            let clean=|x:f64| if (x-x.round()).abs()<=32.0*f64::EPSILON*norm {if x.round()==0.0 {0.0} else {x.round()}} else {x};
+            let values:Vec<_>=(0..rows).map(|i| num_complex::Complex64::new(clean(e.S()[i].re),clean(e.S()[i].im))).collect();
+            let mut order:Vec<_>=(0..rows).collect();
+            order.sort_by(|&i,&j| values[i].re.total_cmp(&values[j].re).then(values[i].im.total_cmp(&values[j].im)));
+            if name=="eigenvals" {
+                output(assemble_matrix(rows,1,|i,_| values[order[i]]),m.dims)
+            } else { output(assemble_matrix(rows,cols,|i,j| e.U()[(i,order[j])]),NODIM) }
+
+}
 fn matrix_algorithm(name: &str, m: Matrix) -> Result<Value, String> {
     let (rows,cols)=(m.rows,m.cols);
     if rows==0 || cols==0 || !m.complex_values().all(|z| z.re.is_finite() && z.im.is_finite()) {
@@ -4081,28 +4234,30 @@ fn matrix_algorithm(name: &str, m: Matrix) -> Result<Value, String> {
     if matches!(name,"lu"|"cholesky"|"eigenvals"|"eigenvecs") && rows!=cols { return Err(format!("{name} requires a square matrix")); }
     if matches!(name,"lu"|"qr"|"svd") && !is_dimless(&m.dims) { return Err(format!("{name} requires a dimensionless matrix to combine the factors")); }
     let _parallelism = adaptive_faer(rows, cols);
+    if m.as_faer_real().is_some() && !matches!(name,"eigenvals"|"eigenvecs") { return matrix_algorithm_real(name,&m); }
+    if matches!(name,"eigenvals"|"eigenvecs") { return matrix_eigen(name,&m); }
     let a=dense(&m);
-    let output=|a: faer::Mat<num_complex::Complex64>,d| Ok(Value::Mat(from_dense(a.as_ref(),d)));
+    let output=|a: faer::Mat<num_complex::Complex64>,d| Ok(Value::Mat(Matrix::from_faer_complex(a,d,false)));
     match name {
         "rank"|"rref" => {
             if m.is_complex() { return Err(format!("{name} requires a real matrix")); }
-            let scale=m.data.iter().map(|x| x.abs()).fold(0.0,f64::max);
+            let scale=m.real_data().iter().map(|x| x.abs()).fold(0.0,f64::max);
             let scale=if scale==0.0 {1.0} else {scale};
-            let mut data:Vec<_>=m.data.iter().map(|x| x/scale).collect();
+            let mut data:Vec<_>=m.real_data().iter().map(|x| x/scale).collect();
             let rank=matrix_rref(&mut data,rows,cols,f64::EPSILON*rows.max(cols) as f64*8.0);
             if name=="rank" { Ok(Value::num(rank as f64)) } else { Ok(Value::Mat(Matrix::real(rows,cols,data,NODIM))) }
         }
         "lu" => {
             let lu=a.partial_piv_lu();
             let (p,_)=lu.P().arrays();
-            output(faer::Mat::from_fn(rows,3*cols,|i,j| {
+            output(assemble_matrix(rows,3*cols,|i,j| {
                 if j<cols { num_complex::Complex64::new(if p[i]==j {1.0} else {0.0},0.0) }
                 else if j<2*cols { lu.L()[(i,j-cols)] } else { lu.U()[(i,j-2*cols)] }
             }),NODIM)
         }
         "qr" => {
             let qr=a.qr(); let q=qr.compute_Q(); let r=qr.R();
-            output(faer::Mat::from_fn(rows,rows+cols,|i,j| if j<rows {q[(i,j)]} else if i<r.nrows() {r[(i,j-rows)]} else {num_complex::Complex64::new(0.0,0.0)}),NODIM)
+            output(assemble_matrix(rows,rows+cols,|i,j| if j<rows {q[(i,j)]} else if i<r.nrows() {r[(i,j-rows)]} else {num_complex::Complex64::new(0.0,0.0)}),NODIM)
         }
         "cholesky" => {
             let tol=f64::EPSILON*rows as f64*8.0*a.norm_max();
@@ -4110,23 +4265,13 @@ fn matrix_algorithm(name: &str, m: Matrix) -> Result<Value, String> {
             let c=a.llt(faer::Side::Lower).map_err(|_| "cholesky requires a positive definite matrix")?;
             output(c.L().to_owned(),dims_scale(&m.dims,0.5))
         }
-        "eigenvals"|"eigenvecs" => {
-            let e=a.eigen().map_err(|_| "eigenvalue decomposition did not converge")?;
-            let clean=|x:f64| if (x-x.round()).abs()<=32.0*f64::EPSILON*a.norm_max() {if x.round()==0.0 {0.0} else {x.round()}} else {x};
-            let values:Vec<_>=(0..rows).map(|i| num_complex::Complex64::new(clean(e.S()[i].re),clean(e.S()[i].im))).collect();
-            let mut order:Vec<_>=(0..rows).collect();
-            order.sort_by(|&i,&j| values[i].re.total_cmp(&values[j].re).then(values[i].im.total_cmp(&values[j].im)));
-            if name=="eigenvals" {
-                output(faer::Mat::from_fn(rows,1,|i,_| values[order[i]]),m.dims)
-            } else { output(faer::Mat::from_fn(rows,cols,|i,j| e.U()[(i,order[j])]),NODIM) }
-        }
         _ => {
             let svd=a.thin_svd().map_err(|_| "singular value decomposition did not converge")?;
             let k=rows.min(cols);
             let sigma:Vec<_>=(0..k).map(|i| svd.S()[i].re).collect();
-            if name=="svds" { return Ok(Value::Mat(Matrix::real(k,1,sigma,m.dims))); }
+            if name=="svds" { return Ok(Value::Mat(Matrix::from_faer_real(assemble_matrix(k,1,|i,_| sigma[i]),m.dims,false))); }
             if name=="svd" {
-                return output(faer::Mat::from_fn(rows+k+cols,k,|i,j| {
+                return output(assemble_matrix(rows+k+cols,k,|i,j| {
                     if i<rows {svd.U()[(i,j)]} else if i<rows+k {if i-rows==j {svd.S()[j]} else {num_complex::Complex64::new(0.0,0.0)}} else {svd.V()[(i-rows-k,j)]}
                 }),NODIM);
             }
@@ -4135,7 +4280,7 @@ fn matrix_algorithm(name: &str, m: Matrix) -> Result<Value, String> {
             if name=="cond2" { return Ok(Value::num(sigma[0]/sigma[k-1])); }
             let inverse=svd.pseudoinverse();
             if name=="geninv" { output(inverse,dims_scale(&m.dims,-1.0)) }
-            else { Ok(Value::num(matrix_norm(&m.data,rows,cols,name)*matrix_norm(&from_dense(inverse.as_ref(),NODIM).data,cols,rows,name))) }
+            else { Ok(Value::num(matrix_norm(&m.real_data(),rows,cols,name)*matrix_norm(&from_dense(inverse.as_ref(),NODIM).real_data(),cols,rows,name))) }
         }
     }
 }
@@ -4755,7 +4900,7 @@ fn optimize(args: &[Expr], env: &Env, maximize: bool) -> Result<Value, String> {
                 if point.len() == 1 {
                     return Ok(Value::Num(point[0], dims[0]));
                 }
-                return Ok(Value::Mat(Matrix { rows: point.len(), cols: 1, data: point, dims: dims[0], imag: None, range: false }));
+                return Ok(Value::Mat(Matrix::real_with_range(point.len(), 1, point, dims[0], false)));
             }
         }
     }
@@ -4810,7 +4955,7 @@ fn solve_block(args: &[Expr], env: &Env, is_minerr: bool) -> Result<Value, Strin
                 return Err(format!("guess value for {name}[{r_raw}] is out of bounds"));
             }
             let offset = x0.len();
-            x0.push(mat.data[ri * mat.cols + ci]);
+            x0.push(mat.real_data()[ri * mat.cols + ci]);
             slots.push(VarSlot {
                 name,
                 offset,
@@ -4833,11 +4978,11 @@ fn solve_block(args: &[Expr], env: &Env, is_minerr: bool) -> Result<Value, Strin
                 slots.push(VarSlot { name, offset, len: 1, dims: *d, shape: None, elem_idx: None });
             }
             Value::Mat(m) if !m.is_complex() => {
-                x0.extend_from_slice(&m.data);
+                x0.extend_from_slice(&m.real_data());
                 slots.push(VarSlot {
                     name,
                     offset,
-                    len: m.data.len(),
+                    len: m.len(),
                     dims: m.dims,
                     shape: Some((m.rows, m.cols)),
                     elem_idx: None,
@@ -4864,14 +5009,14 @@ fn solve_block(args: &[Expr], env: &Env, is_minerr: bool) -> Result<Value, Strin
                 }
                 if let Some(Binding::Val(Value::Mat(m))) = local.vars.get_mut(&s.name) {
                     if ri < m.rows && ci < m.cols {
-                        m.data[ri * m.cols + ci] = slice[0];
+                        m.set_rc(ri,ci,Complex::new(slice[0],0.0));
                     }
                 }
                 continue;
             }
             let v = match s.shape {
                 None => Value::Num(slice[0], s.dims),
-                Some((rows, cols)) => Value::Mat(Matrix { rows, cols, data: slice.to_vec(), dims: s.dims, imag: None, range: false }),
+                Some((rows, cols)) => Value::Mat(Matrix::real_with_range(rows, cols, slice.to_vec(), s.dims, false)),
             };
             local.vars.insert(s.name.clone(), Binding::Val(v));
         }
@@ -4925,12 +5070,12 @@ fn solve_block(args: &[Expr], env: &Env, is_minerr: bool) -> Result<Value, Strin
         let s = &slots[0];
         return Ok(match s.shape {
             None => Value::Num(best_x[0], s.dims),
-            Some((rows, cols)) => Value::Mat(Matrix { rows, cols, data: best_x, dims: s.dims, imag: None, range: false }),
+            Some((rows, cols)) => Value::Mat(Matrix::real_with_range(rows, cols, best_x, s.dims, false)),
         });
     }
     let dims0 = slots[0].dims;
     let common_dims = if slots.iter().all(|s| dims_eq(&s.dims, &dims0)) { dims0 } else { NODIM };
-    Ok(Value::Mat(Matrix { rows: best_x.len(), cols: 1, data: best_x, dims: common_dims, imag: None, range: false }))
+    Ok(Value::Mat(Matrix::real_with_range(best_x.len(), 1, best_x, common_dims, false)))
 }
 
 pub fn greek(name: &str) -> &str {
@@ -5147,7 +5292,7 @@ mod tests {
             panic!("expected a column vector: {lines:?}");
         };
         assert_eq!((result.rows, result.cols), (expected.len(), 1), "{lines:?}");
-        for (&actual, &expected) in result.data.iter().zip(expected) {
+        for (&actual, &expected) in result.real_data().iter().zip(expected) {
             assert_close(actual, expected);
         }
     }
@@ -5169,12 +5314,12 @@ mod tests {
     fn faer_svd_reconstructs_rectangular_and_complex() {
         for (expr,m,n) in [("[1, 2; 3, 4; 5, 6]",3,2),("[1, 2, 3; 4, 5, 6]",2,3),("[1+1i, 2; 0, 3-1i]",2,2)] {
             let a=match run(&[expr]) {Value::Mat(m)=>m,_=>panic!()};
-            let b=match matrix_algorithm("svd",a.clone()).unwrap() {Value::Mat(m)=>dense(&m),_=>panic!()};
+            let b=match matrix_algorithm("svd",a.clone()).unwrap() {Value::Mat(m)=>dense(&m).into_owned(),_=>panic!()};
             let k=m.min(n);
             let u=b.as_ref().submatrix(0,0,m,k);
             let sigma=b.as_ref().submatrix(m,0,k,k);
             let v=b.as_ref().submatrix(m+k,0,n,k);
-            assert!((&u*&sigma*v.adjoint()-dense(&a)).norm_l2()<1e-10);
+            assert!((&u*&sigma*v.adjoint()-dense(&a).as_ref()).norm_l2()<1e-10);
             assert!((&u.adjoint()*u-faer::Mat::<num_complex::Complex64>::identity(k,k)).norm_l2()<1e-10);
         }
     }
@@ -5183,10 +5328,10 @@ mod tests {
     fn faer_complex_eigenvectors_and_solve() {
         for expr in ["[0, -1; 1, 0]","[1+1i, 2; 0, 3-1i]","[2, 0; 0, 2]"] {
             let a=match run(&[expr]) {Value::Mat(m)=>m,_=>panic!()};
-            let v=match matrix_algorithm("eigenvecs",a.clone()).unwrap() {Value::Mat(m)=>dense(&m),_=>panic!()};
-            let e=match matrix_algorithm("eigenvals",a.clone()).unwrap() {Value::Mat(m)=>dense(&m),_=>panic!()};
+            let v=match matrix_algorithm("eigenvecs",a.clone()).unwrap() {Value::Mat(m)=>dense(&m).into_owned(),_=>panic!()};
+            let e=match matrix_algorithm("eigenvals",a.clone()).unwrap() {Value::Mat(m)=>dense(&m).into_owned(),_=>panic!()};
             let d=faer::Mat::from_fn(2,2,|i,j| if i==j {e[(i,0)]} else {num_complex::Complex64::new(0.0,0.0)});
-            assert!((&dense(&a)*&v-&v*&d).norm_l2()<1e-10);
+            assert!((dense(&a).as_ref()*&v-&v*&d).norm_l2()<1e-10);
         }
         assert_close(run(&["A := [1+1i, 2; 0, 3-1i]", "B := [2-1i, 3; 4, 5+1i]", "norm2(A*lsolve(A,B)-B)"]).scalar().unwrap(),0.0);
         assert_eval_error("lsolve([1, 2; 2, 4], [1; 2])", "singular");
@@ -5198,14 +5343,14 @@ mod tests {
             panic!("expected a matrix");
         };
         assert_eq!((diagonal.rows, diagonal.cols), (2, 2));
-        for (&actual, expected) in diagonal.data.iter().zip([0.25, 0.0, 0.0, 1.0 / 9.0]) {
+        for (&actual, expected) in diagonal.real_data().iter().zip([0.25, 0.0, 0.0, 1.0 / 9.0]) {
             assert_close(actual, expected);
         }
 
         let Value::Mat(upper) = run(&["[1 m, 2 m; 0 m, 1 m]^-3"]) else {
             panic!("expected a matrix");
         };
-        assert_eq!(upper.data, [1.0, -6.0, 0.0, 1.0]);
+        assert_eq!(upper.real_data(), [1.0, -6.0, 0.0, 1.0]);
         assert_eq!(upper.dims, dims_scale(&run(&["1 m"]).dims(), -3.0));
         assert_eval_error("[1, 2; 2, 4]^-2", "singular");
         assert_close(run(&["2^-2"]).scalar().unwrap(), 0.25);
@@ -5265,18 +5410,18 @@ mod tests {
     fn complex_matrices_roots_and_range_indexing() {
         for src in ["polyroots([1; 0; 1])", "eigenvals([0, -1; 1, 0])"] {
             let Value::Mat(m) = run(&[src]) else { panic!("{src}: expected a matrix") };
-            assert_eq!(m.data, [0.0, 0.0], "{src}");
-            assert_eq!(m.imag.as_deref(), Some(&[-1.0, 1.0][..]), "{src}");
+            assert_eq!(m.real_data(), [0.0, 0.0], "{src}");
+            assert_eq!(m.imag_data().as_deref(), Some(&[-1.0, 1.0][..]), "{src}");
         }
         let Value::Mat(roots) = run(&["polyroots([-1; 0; 0; 1])"]) else { panic!("expected cubic roots") };
-        assert_eq!(roots.imag.as_ref().unwrap().iter().filter(|&&im| im != 0.0).count(), 2);
+        assert_eq!(roots.imag_data().as_ref().unwrap().iter().filter(|&&im| im != 0.0).count(), 2);
         for z in roots.complex_values() {
             assert!((z * z * z - Complex::ONE).abs() < 1e-12);
         }
         let Value::Mat(eigen) = run(&["eigenvals([0, 0, -1; 1, 0, 0; 0, 1, 0])"]) else {
             panic!("expected three eigenvalues");
         };
-        assert_eq!(eigen.imag.as_ref().unwrap().iter().filter(|&&im| im != 0.0).count(), 2);
+        assert_eq!(eigen.imag_data().as_ref().unwrap().iter().filter(|&&im| im != 0.0).count(), 2);
         for z in eigen.complex_values() {
             assert!((z * z * z + Complex::ONE).abs() < 1e-12);
         }
@@ -5292,7 +5437,7 @@ mod tests {
         assert_eq!(value.to_vec(), [0.0, 1.0, 4.0, 9.0]);
         let value = assign_index("v", &[parse_expr("1").unwrap()], &parse_expr("2i").unwrap(), &mut env).unwrap();
         let Value::Mat(m) = value else { panic!("expected an indexed vector") };
-        assert_eq!(m.imag.as_deref(), Some(&[0.0, 2.0, 0.0, 0.0][..]));
+        assert_eq!(m.imag_data().as_deref(), Some(&[0.0, 2.0, 0.0, 0.0][..]));
         assert_eq!(eval(&parse_expr("1i").unwrap(), &env).unwrap().complex_scalar().unwrap().1, 1.0);
     }
 
@@ -5771,7 +5916,7 @@ mod tests {
         );
         let mut env = Env::standard();
         env.vars.insert("ORIGIN".into(), Binding::Val(Value::num(1.0)));
-        env.vars.insert("v".into(), Binding::Val(Value::Mat(Matrix { rows: 3, cols: 1, data: vec![1.0, 2.0, 3.0], dims: NODIM, imag: None, range: false })));
+        env.vars.insert("v".into(), Binding::Val(Value::Mat(Matrix::real_with_range(3, 1, vec![1.0, 2.0, 3.0], NODIM, false))));
         assert!(eval(&parse_expr("v[0]").unwrap(), &env).is_err());
         assert!(eval(&parse_expr("v[4]").unwrap(), &env).is_err());
     }

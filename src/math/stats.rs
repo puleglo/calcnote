@@ -476,12 +476,12 @@ mod tests {
         let Value::Mat(counts) = calc("hist(2, [0; 1; 2; 3; 4])") else {
             panic!()
         };
-        assert_eq!(counts.data, [2.0, 3.0]);
+        assert_eq!(counts.real_data(), [2.0, 3.0]);
         let Value::Mat(histogram) = calc("histogram([0; 2; 5], [-1; 0; 2; 5; 6])") else {
             panic!()
         };
         assert_eq!((histogram.rows, histogram.cols), (2, 2));
-        assert_eq!(histogram.data, [1.0, 1.0, 3.5, 2.0]);
+        assert_eq!(histogram.real_data(), [1.0, 1.0, 3.5, 2.0]);
         calc("Seed(42)");
         let first = calc("rnd(3)").scalar().unwrap();
         let second = calc("rnd(3)").scalar().unwrap();
@@ -492,7 +492,7 @@ mod tests {
         let Value::Mat(sample) = calc("rbinom(3, 4, 1)") else {
             panic!()
         };
-        assert_eq!(sample.data, [4.0; 3]);
+        assert_eq!(sample.real_data(), [4.0; 3]);
     }
 
     #[test]

@@ -59,7 +59,7 @@ pub(super) fn call(name: &str, values: &[Value]) -> Option<Result<Value, String>
         if matches!(name, "J0" | "Y0" | "K0") {
             if let Value::Mat(m) = &values[0] {
                 if !is_dimless(&m.dims) || m.is_complex() { return Err(format!("{name} requires real dimensionless arguments")); }
-                let data = m.data.iter().map(|&x| evaluate(name, &[x])).collect::<Result<Vec<_>, _>>()?;
+                let data = m.real_data().iter().map(|&x| evaluate(name, &[x])).collect::<Result<Vec<_>, _>>()?;
                 return Ok(Value::Mat(Matrix::real(m.rows, m.cols, data, NODIM)));
             }
         }
@@ -156,12 +156,12 @@ fn sexagesimal(name: &str, value: &Value) -> Result<Value, String> {
     };
     if let Value::Mat(m) = value
         && (m.rows == 1 || m.cols == 1)
-        && m.data.len() == 3
+        && m.len() == 3
         && !m.is_complex()
         && is_dimless(&m.dims)
-        && m.data.iter().all(|x| x.is_finite())
+        && m.real_data().iter().all(|x| x.is_finite())
     {
-        let [major, minutes, seconds] = m.data[..] else {
+        let [major, minutes, seconds] = m.real_data()[..] else {
             unreachable!()
         };
         return Ok(Value::Num(

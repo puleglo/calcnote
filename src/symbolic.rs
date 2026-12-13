@@ -381,7 +381,7 @@ impl<'a> Resolver<'a> {
                     if let Value::Mat(m) = v {
                         self.remaining = self
                             .remaining
-                            .checked_sub(m.data.len().saturating_mul(if m.is_complex() {
+                            .checked_sub(m.len().saturating_mul(if m.is_complex() {
                                 3
                             } else {
                                 1

@@ -467,8 +467,8 @@ fn value_is_finite(v: &Value) -> bool {
         Value::Complex(re, im, d) => re.is_finite() && im.is_finite() && d.iter().all(|e| e.is_finite()),
         Value::Mat(m) => {
             m.dims.iter().all(|e| e.is_finite())
-                && m.data.iter().all(|x| x.is_finite())
-                && m.imag.as_ref().is_none_or(|im| im.iter().all(|x| x.is_finite()))
+                && m.real_data().iter().all(|x| x.is_finite())
+                && m.imag_data().as_ref().is_none_or(|im| im.iter().all(|x| x.is_finite()))
         }
         Value::Str(_) => true,
     }
@@ -587,7 +587,7 @@ pub struct Calc {
 }
 
 pub(crate) fn trace_value(v: &Value) -> String {
-    if let Value::Mat(m) = v && m.data.len() > 0 {
+    if let Value::Mat(m) = v && m.len() > 0 {
         let rows = (0..m.rows.min(6)).map(|r| {
             let mut line = (0..m.cols.min(8))
                 .map(|c| math::fmt_complex(m.get(r,c), m.get_imag(r,c), 4))
@@ -620,9 +620,9 @@ pub fn value_text(v: &Value, decimals: usize) -> String {
                 }).collect::<Vec<_>>().join("; ");
                 format!("[{rows}]{u}")
             } else if m.range {
-                let n = m.data.len();
-                let first = m.data.first().copied().unwrap_or(0.0);
-                let last = m.data.last().copied().unwrap_or(0.0);
+                let n = m.len();
+                let first = m.real_data().first().copied().unwrap_or(0.0);
+                let last = m.real_data().last().copied().unwrap_or(0.0);
                 format!("{} … {}{u} ({n} values)", math::fmt_num_text(first, decimals), math::fmt_num_text(last, decimals))
             } else {
                 format!("{}×{} matrix{u}", m.rows, m.cols)
@@ -819,7 +819,7 @@ fn plot_data_3d(spec: &PlotSpec, env: &Env) -> PlotData {
                 let origin = env.origin();
                 let xs: Vec<f64> = (0..m.cols).map(|c| origin + c as f64).collect();
                 let ys: Vec<f64> = (0..m.rows).map(|r| origin + r as f64).collect();
-                finish_surface(m.rows, m.cols, xs, ys, m.data, &mut data);
+                finish_surface(m.rows, m.cols, xs, ys, m.real_data(), &mut data);
                 return data;
             }
         }
@@ -960,7 +960,7 @@ pub(crate) fn plot_data(spec: &PlotSpec, env: &Env) -> PlotData {
             let xs: Vec<f64> = (0..=n).map(|k| lo + (hi - lo) * k as f64 / n as f64).collect();
             env.vars.insert(
                 name.clone(),
-                Binding::Val(Value::Mat(math::Matrix { rows: xs.len(), cols: 1, data: xs.clone(), dims: math::NODIM, imag: None, range: true })),
+                Binding::Val(Value::Mat(math::Matrix::real_with_range(xs.len(), 1, xs.clone(), math::NODIM, true))),
             );
             xs
         }

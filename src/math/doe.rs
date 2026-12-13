@@ -57,11 +57,11 @@ fn full(v: &Value) -> Result<Value, String> {
         return Ok(two_level(n, &[]));
     }
     let m = matrix(v)?;
-    if (m.rows > 1 && m.cols > 1) || !is_dimless(&m.dims) || m.data.len() > 256 {
+    if (m.rows > 1 && m.cols > 1) || !is_dimless(&m.dims) || m.len() > 256 {
         return Err("levels must be a dimensionless vector of up to 256 factors".into());
     }
     let levels = m
-        .data
+        .real_data()
         .iter()
         .map(|&x| integer(&Value::num(x), "level count", 1, 65_536))
         .collect::<Result<Vec<_>, _>>()?;
@@ -164,7 +164,7 @@ fn anova(v: &Value) -> Result<Value, String> {
     }
     let mut groups: Vec<_> = (0..m.cols).map(|_| Moments::default()).collect();
     let mut all = Moments::default();
-    for row in m.data.chunks_exact(m.cols) {
+    for row in m.real_data().chunks_exact(m.cols) {
         for (col, &x) in groups.iter_mut().zip(row) {
             if x.is_nan() {
                 continue;
@@ -258,7 +258,7 @@ pub(super) fn montecarlo(args: &[Expr], env: &Env) -> Result<Value, String> {
     let f = named_call(f, m.rows, env)?;
     let n = integer(&eval(n, env)?, "trial count", 1, 200_000)?;
     let samples = m
-        .data
+        .real_data()
         .chunks_exact(m.cols)
         .map(|r| {
             let (kind, a, b) = if r.len() == 2 {
@@ -302,9 +302,9 @@ fn pareto(v: &Value) -> Result<Value, String> {
         return Err("pareto expects frequencies or [category, count] columns".into());
     }
     let mut items: Vec<_> = if m.cols == 2 && m.rows > 1 {
-        m.data.chunks_exact(2).map(|r| (r[0], r[1])).collect()
+        m.real_data().chunks_exact(2).map(|r| (r[0], r[1])).collect()
     } else {
-        m.data
+        m.real_data()
             .iter()
             .enumerate()
             .map(|(i, &n)| ((i + 1) as f64, n))
@@ -351,7 +351,7 @@ fn boxes(v: &Value) -> Result<Value, String> {
     let mut data = vec![0.0; 5 * cols];
     for c in 0..cols {
         let mut sample: Vec<_> = m
-            .data
+            .real_data()
             .iter()
             .skip(c)
             .step_by(cols)
@@ -374,7 +374,7 @@ fn boxes(v: &Value) -> Result<Value, String> {
 
 fn wave(v: &Value, inverse: bool) -> Result<Value, String> {
     let m = matrix(v)?;
-    let n = m.data.len();
+    let n = m.len();
     if (m.rows > 1 && m.cols > 1) || n < 2 || !n.is_power_of_two() {
         return Err("wave and iwave require a vector of power-of-two length ≥ 2".into());
     }
@@ -382,7 +382,7 @@ fn wave(v: &Value, inverse: bool) -> Result<Value, String> {
     let scale = 1.0 / (4.0 * 2.0_f64.sqrt());
     let low = [1.0 + sqrt3, 3.0 + sqrt3, 3.0 - sqrt3, 1.0 - sqrt3].map(|x| x * scale);
     let high = [low[3], -low[2], low[1], -low[0]];
-    let mut data = m.data.clone();
+    let mut data = m.real_data().clone();
     let mut work = vec![0.0; n];
     let levels = n.trailing_zeros().saturating_sub(1).max(1);
     for j in 0..levels {
@@ -424,27 +424,27 @@ mod tests {
         };
         let m = calc("fullfact(3)");
         assert_eq!((m.rows, m.cols), (8, 3));
-        assert_eq!(&m.data[..6], &[-1.0, -1.0, -1.0, 1.0, -1.0, -1.0]);
+        assert_eq!(&m.real_data()[..6], &[-1.0, -1.0, -1.0, 1.0, -1.0, -1.0]);
         let m = calc("fullfact([2,3])");
         assert_eq!((m.rows, m.cols), (6, 2));
         let m = calc("fracfact(4,1)");
         assert_eq!((m.rows, m.cols), (8, 4));
-        for row in m.data.chunks_exact(4) {
+        for row in m.real_data().chunks_exact(4) {
             assert_eq!(row[3], row[0] * row[1] * row[2]);
         }
         let m = calc("anova([1,4,7;2,5,8;3,6,9])");
-        assert!((m.data[3] - 27.0).abs() < 1e-10);
-        assert!((m.data[4] - 0.001).abs() < 1e-12);
+        assert!((m.real_data()[3] - 27.0).abs() < 1e-10);
+        assert!((m.real_data()[4] - 0.001).abs() < 1e-12);
         let p = calc("pareto([3;9;1])");
-        assert_eq!(p.data[0], 2.0);
-        assert_eq!(p.data[11], 100.0);
-        assert!((p.data.chunks_exact(4).map(|r| r[2]).sum::<f64>() - 100.0).abs() < 1e-12);
+        assert_eq!(p.real_data()[0], 2.0);
+        assert_eq!(p.real_data()[11], 100.0);
+        assert!((p.real_data().chunks_exact(4).map(|r| r[2]).sum::<f64>() - 100.0).abs() < 1e-12);
         let b = calc("boxplot([1,2;3,4;5,6])");
         assert_eq!((b.rows, b.cols), (5, 2));
-        assert_eq!(b.data, [1., 2., 2., 3., 3., 4., 4., 5., 5., 6.]);
+        assert_eq!(b.real_data(), [1., 2., 2., 3., 3., 4., 4., 5., 5., 6.]);
         let m = calc("iwave(wave([1;2;3;4;5;6;7;8;9;10;11;12;13;14;15;16]))");
         assert!(
-            m.data
+            m.real_data()
                 .iter()
                 .enumerate()
                 .all(|(i, &x)| (x - (i + 1) as f64).abs() < 1e-11)
