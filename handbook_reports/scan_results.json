@@ -3,36 +3,36 @@
   "binary": "C:\\Users\\andrei\\Documents\\Craft Anything\\mathcad-2\\calcnote-math-exp\\target\\release\\calcnote-mcp.exe",
   "overall": {
     "total_files": 261,
-    "clean_files": 114,
-    "error_files": 146,
+    "clean_files": 121,
+    "error_files": 140,
     "load_error_files": 0,
-    "timeout_files": 1,
+    "timeout_files": 0,
     "crash_files": 0,
-    "total_regions": 14075,
-    "total_errors": 1340
+    "total_regions": 14169,
+    "total_errors": 1213
   },
   "packs": {
     "datapack": {
       "total_files": 67,
-      "clean_files": 18,
-      "error_files": 49,
+      "clean_files": 19,
+      "error_files": 48,
       "load_error_files": 0,
       "timeout_files": 0,
       "crash_files": 0,
       "total_regions": 4628,
-      "total_errors": 729,
-      "total_calc_ms": 3629.65
+      "total_errors": 663,
+      "total_calc_ms": 3749.98
     },
     "improc": {
       "total_files": 99,
-      "clean_files": 57,
-      "error_files": 42,
+      "clean_files": 62,
+      "error_files": 37,
       "load_error_files": 0,
       "timeout_files": 0,
       "crash_files": 0,
       "total_regions": 4303,
-      "total_errors": 209,
-      "total_calc_ms": 29088.01
+      "total_errors": 173,
+      "total_calc_ms": 29125.52
     },
     "signal": {
       "total_files": 48,
@@ -42,19 +42,19 @@
       "timeout_files": 0,
       "crash_files": 0,
       "total_regions": 2672,
-      "total_errors": 130,
-      "total_calc_ms": 2722.06
+      "total_errors": 128,
+      "total_calc_ms": 2493.94
     },
     "wavelets": {
       "total_files": 47,
-      "clean_files": 22,
+      "clean_files": 23,
       "error_files": 24,
       "load_error_files": 0,
-      "timeout_files": 1,
+      "timeout_files": 0,
       "crash_files": 0,
-      "total_regions": 2472,
-      "total_errors": 272,
-      "total_calc_ms": 18805.23
+      "total_regions": 2566,
+      "total_errors": 249,
+      "total_calc_ms": 15700.74
     }
   },
   "top_errors": [
@@ -64,29 +64,19 @@
       "files": 5
     },
     {
-      "error": "M is not defined",
-      "regions": 27,
-      "files": 13
-    },
-    {
       "error": "basis is not defined",
       "regions": 24,
       "files": 2
     },
     {
-      "error": "expected a number, got a matrix",
-      "regions": 22,
-      "files": 15
+      "error": "M is not defined",
+      "regions": 18,
+      "files": 10
     },
     {
       "error": "y is not defined",
       "regions": 18,
       "files": 5
-    },
-    {
-      "error": "spots is not defined",
-      "regions": 17,
-      "files": 3
     },
     {
       "error": "b is not defined",
@@ -99,14 +89,14 @@
       "files": 3
     },
     {
-      "error": "only vectors and matrices can be indexed",
+      "error": "entropy is a function; call it like entropy(x)",
       "regions": 15,
-      "files": 6
+      "files": 7
     },
     {
-      "error": "entropy is a function; call it like entropy(x)",
-      "regions": 14,
-      "files": 6
+      "error": "expected a number, got a matrix",
+      "regions": 13,
+      "files": 8
     },
     {
       "error": "Nout is not defined",
@@ -114,9 +104,19 @@
       "files": 1
     },
     {
-      "error": "Out is not defined",
+      "error": "expected integer in 0..=0",
       "regions": 12,
-      "files": 1
+      "files": 4
+    },
+    {
+      "error": "x is not defined",
+      "regions": 11,
+      "files": 6
+    },
+    {
+      "error": "expected a finite dimensionless real vector",
+      "regions": 11,
+      "files": 7
     },
     {
       "error": "a is not defined",
@@ -129,34 +129,19 @@
       "files": 3
     },
     {
+      "error": "spots is not defined",
+      "regions": 11,
+      "files": 2
+    },
+    {
       "error": "f is a function; call it like f(x)",
       "regions": 11,
       "files": 7
     },
     {
-      "error": "expected integer in 0..=0",
-      "regions": 11,
-      "files": 4
-    },
-    {
-      "error": "x is not defined",
-      "regions": 10,
-      "files": 5
-    },
-    {
-      "error": "expected a finite dimensionless real vector",
-      "regions": 10,
-      "files": 6
-    },
-    {
       "error": "i is not defined",
       "regions": 9,
       "files": 6
-    },
-    {
-      "error": "DataSet is not defined",
-      "regions": 9,
-      "files": 1
     },
     {
       "error": "DATA.bef_1200 is not defined",
@@ -189,6 +174,11 @@
       "files": 4
     },
     {
+      "error": "only vectors and matrices can be indexed",
+      "regions": 8,
+      "files": 6
+    },
+    {
       "error": "c_fit is not defined",
       "regions": 8,
       "files": 1
@@ -209,34 +199,9 @@
       "files": 1
     },
     {
-      "error": "r_1 is not defined",
-      "regions": 7,
-      "files": 1
-    },
-    {
-      "error": "heatrise is not defined",
-      "regions": 7,
-      "files": 1
-    },
-    {
       "error": "index is not defined",
       "regions": 7,
       "files": 3
-    },
-    {
-      "error": "Spline is not defined",
-      "regions": 7,
-      "files": 2
-    },
-    {
-      "error": "MR is not defined",
-      "regions": 7,
-      "files": 1
-    },
-    {
-      "error": "MRN is not defined",
-      "regions": 7,
-      "files": 1
     },
     {
       "error": "subData is not defined",
@@ -255,6 +220,11 @@
     },
     {
       "error": "vy is not defined",
+      "regions": 6,
+      "files": 2
+    },
+    {
+      "error": "Spline is not defined",
       "regions": 6,
       "files": 2
     },
@@ -279,14 +249,14 @@
       "files": 3
     },
     {
+      "error": "extract_basis is not a known function",
+      "regions": 6,
+      "files": 3
+    },
+    {
       "error": "Tc is not defined",
       "regions": 6,
       "files": 1
-    },
-    {
-      "error": "get_smooth is not a known function",
-      "regions": 6,
-      "files": 3
     },
     {
       "error": "waveterp2d is not a known function",
@@ -295,11 +265,6 @@
     },
     {
       "error": "unexpected text at the end",
-      "regions": 5,
-      "files": 3
-    },
-    {
-      "error": "α is not defined",
       "regions": 5,
       "files": 3
     },
@@ -329,11 +294,6 @@
       "files": 2
     },
     {
-      "error": "qqplot expects numeric arguments",
-      "regions": 5,
-      "files": 3
-    },
-    {
       "error": "BatchData is not defined",
       "regions": 5,
       "files": 2
@@ -357,6 +317,46 @@
       "error": "A1 is not defined",
       "regions": 5,
       "files": 1
+    },
+    {
+      "error": "deriv takes 1 argument(s)",
+      "regions": 5,
+      "files": 1
+    },
+    {
+      "error": "palette must have three columns",
+      "regions": 5,
+      "files": 3
+    },
+    {
+      "error": "column assignment requires a matrix variable",
+      "regions": 5,
+      "files": 3
+    },
+    {
+      "error": "y_r is not defined",
+      "regions": 5,
+      "files": 2
+    },
+    {
+      "error": "subMeasuredXYZ is not defined",
+      "regions": 4,
+      "files": 1
+    },
+    {
+      "error": "α is not defined",
+      "regions": 4,
+      "files": 2
+    },
+    {
+      "error": "subρ is not defined",
+      "regions": 4,
+      "files": 1
+    },
+    {
+      "error": "P1 is not defined",
+      "regions": 4,
+      "files": 2
     }
   ],
   "top_missing_functions": [
@@ -371,13 +371,13 @@
       }
     },
     {
-      "name": "get_smooth",
+      "name": "extract_basis",
       "regions": 6,
       "files": 3,
       "example": {
-        "file": "wavelets/Get_subb.xmcd",
-        "text": "sbf := get_smooth(w, 3)",
-        "error": "get_smooth is not a known function"
+        "file": "wavelets/best.xmcd",
+        "text": "w_lb := extract_basis(w, b_level)",
+        "error": "extract_basis is not a known function"
       }
     },
     {
@@ -391,23 +391,13 @@
       }
     },
     {
-      "name": "extract",
-      "regions": 5,
-      "files": 4,
-      "example": {
-        "file": "improc/Hist.xmcd",
-        "text": "G := extract(test, 2)",
-        "error": "extract is not a known function"
-      }
-    },
-    {
-      "name": "extract_basis",
-      "regions": 5,
+      "name": "basis_display2d",
+      "regions": 4,
       "files": 2,
       "example": {
         "file": "wavelets/best.xmcd",
-        "text": "w_lb := extract_basis(w, b_level)",
-        "error": "extract_basis is not a known function"
+        "text": "Q := basis_display2d(b_dwt)",
+        "error": "basis_display2d is not a known function"
       }
     },
     {
@@ -421,16 +411,6 @@
       }
     },
     {
-      "name": "basis_display2d",
-      "regions": 3,
-      "files": 1,
-      "example": {
-        "file": "wavelets/best.xmcd",
-        "text": "Q := basis_display2d(b_dwt)",
-        "error": "basis_display2d is not a known function"
-      }
-    },
-    {
       "name": "dwti",
       "regions": 3,
       "files": 2,
@@ -441,23 +421,13 @@
       }
     },
     {
-      "name": "get_subband",
-      "regions": 3,
-      "files": 2,
+      "name": "PRECESS",
+      "regions": 2,
+      "files": 1,
       "example": {
-        "file": "wavelets/Get_subb.xmcd",
-        "text": "sbf := get_subband(w, 3, 0)",
-        "error": "get_subband is not a known function"
-      }
-    },
-    {
-      "name": "get_smooth2d",
-      "regions": 3,
-      "files": 2,
-      "example": {
-        "file": "wavelets/Get_subb.xmcd",
-        "text": "SBF := get_smooth2d(N, 2)",
-        "error": "get_smooth2d is not a known function"
+        "file": "datapack/Jupiter.xmcd",
+        "text": "PRECESS(r_1, JD_2000.0) =",
+        "error": "PRECESS is not a known function"
       }
     },
     {
@@ -471,53 +441,13 @@
       }
     },
     {
-      "name": "Binterp",
-      "regions": 2,
-      "files": 1,
-      "example": {
-        "file": "datapack/statspline.xmcd",
-        "text": "Binterp(x[index], b)[0] =",
-        "error": "Binterp is not a known function"
-      }
-    },
-    {
-      "name": "Thiele",
-      "regions": 2,
-      "files": 1,
-      "example": {
-        "file": "datapack/thiele.xmcd",
-        "text": "[\"Ref\", \"calculated\"; 290.52, °C(75); 327.78, °C(125)] =",
-        "error": "Thiele is not a known function"
-      }
-    },
-    {
-      "name": "skeleton",
+      "name": "wave2d",
       "regions": 2,
       "files": 2,
       "example": {
-        "file": "improc/Corn.xmcd",
-        "text": "bEdges := skeleton(bEdges)",
-        "error": "skeleton is not a known function"
-      }
-    },
-    {
-      "name": "gaussdeconv",
-      "regions": 2,
-      "files": 1,
-      "example": {
-        "file": "improc/Gauss.xmcd",
-        "text": "I := gaussdeconv(G, s, 0)",
-        "error": "gaussdeconv is not a known function"
-      }
-    },
-    {
-      "name": "setwindow",
-      "regions": 2,
-      "files": 1,
-      "example": {
-        "file": "signal/Filters.xmcd",
-        "text": "setwindow(5) =",
-        "error": "setwindow is not a known function"
+        "file": "improc/Wavedemo.xmcd",
+        "text": "Q := wave2d(N, 7)",
+        "error": "wave2d is not a known function"
       }
     },
     {
@@ -551,16 +481,6 @@
       }
     },
     {
-      "name": "get_detail",
-      "regions": 2,
-      "files": 2,
-      "example": {
-        "file": "wavelets/Denoise.xmcd",
-        "text": "ynh := waveshrink_hard(yn, filter)",
-        "error": "get_detail is not a known function"
-      }
-    },
-    {
       "name": "kendltau",
       "regions": 1,
       "files": 1,
@@ -591,6 +511,36 @@
       }
     },
     {
+      "name": "TWOPOS",
+      "regions": 1,
+      "files": 1,
+      "example": {
+        "file": "datapack/Jupiter.xmcd",
+        "text": "PV := TWOPOS(K, Δt, r_1, r_2)",
+        "error": "TWOPOS is not a known function"
+      }
+    },
+    {
+      "name": "EQ2EC",
+      "regions": 1,
+      "files": 1,
+      "example": {
+        "file": "datapack/Jupiter.xmcd",
+        "text": "r_1 := EQ2EC(r_1)",
+        "error": "EQ2EC is not a known function"
+      }
+    },
+    {
+      "name": "EC2EQ",
+      "regions": 1,
+      "files": 1,
+      "example": {
+        "file": "datapack/Jupiter.xmcd",
+        "text": "r_1 := EC2EQ(r_1)",
+        "error": "EC2EQ is not a known function"
+      }
+    },
+    {
       "name": "sinfit",
       "regions": 1,
       "files": 1,
@@ -608,16 +558,6 @@
         "file": "datapack/nonlin_common.xmcd",
         "text": "β := logfit(vx, vy, Guess)",
         "error": "logfit is not a known function"
-      }
-    },
-    {
-      "name": "difedge",
-      "regions": 1,
-      "files": 1,
-      "example": {
-        "file": "improc/Edges.xmcd",
-        "text": "Rdif := difedge(R)",
-        "error": "difedge is not a known function"
       }
     },
     {
@@ -691,6 +631,16 @@
       }
     },
     {
+      "name": "replace",
+      "regions": 1,
+      "files": 1,
+      "example": {
+        "file": "improc/Rgbtool.xmcd",
+        "text": "new := replace(M, newred, 1)",
+        "error": "replace is not a known function"
+      }
+    },
+    {
       "name": "subcolor",
       "regions": 1,
       "files": 1,
@@ -748,16 +698,6 @@
         "file": "improc/TVColor.xmcd",
         "text": "ycbcrplan := rgb_to_ycbcr(rgbplan)",
         "error": "rgb_to_ycbcr is not a known function"
-      }
-    },
-    {
-      "name": "wave2d",
-      "regions": 1,
-      "files": 1,
-      "example": {
-        "file": "improc/Wavedemo.xmcd",
-        "text": "Q := wave2d(N, 7)",
-        "error": "wave2d is not a known function"
       }
     },
     {
@@ -1011,16 +951,6 @@
       }
     },
     {
-      "name": "put_smooth2d",
-      "regions": 1,
-      "files": 1,
-      "example": {
-        "file": "wavelets/Put_subb.xmcd",
-        "text": "M2 := put_smooth2d(M2, 3, N)",
-        "error": "put_smooth2d is not a known function"
-      }
-    },
-    {
       "name": "swaveterp2d",
       "regions": 1,
       "files": 1,
@@ -1047,20 +977,16 @@
       "regions": 32
     },
     {
-      "name": "M",
-      "regions": 27
-    },
-    {
       "name": "basis",
       "regions": 24
     },
     {
-      "name": "y",
+      "name": "M",
       "regions": 18
     },
     {
-      "name": "spots",
-      "regions": 17
+      "name": "y",
+      "regions": 18
     },
     {
       "name": "b",
@@ -1075,8 +1001,8 @@
       "regions": 13
     },
     {
-      "name": "Out",
-      "regions": 12
+      "name": "x",
+      "regions": 11
     },
     {
       "name": "a",
@@ -1087,15 +1013,11 @@
       "regions": 11
     },
     {
-      "name": "x",
-      "regions": 10
+      "name": "spots",
+      "regions": 11
     },
     {
       "name": "i",
-      "regions": 9
-    },
-    {
-      "name": "DataSet",
       "regions": 9
     },
     {
@@ -1131,27 +1053,7 @@
       "regions": 7
     },
     {
-      "name": "r_1",
-      "regions": 7
-    },
-    {
-      "name": "heatrise",
-      "regions": 7
-    },
-    {
       "name": "index",
-      "regions": 7
-    },
-    {
-      "name": "Spline",
-      "regions": 7
-    },
-    {
-      "name": "MR",
-      "regions": 7
-    },
-    {
-      "name": "MRN",
       "regions": 7
     },
     {
@@ -1168,6 +1070,10 @@
     },
     {
       "name": "vy",
+      "regions": 6
+    },
+    {
+      "name": "Spline",
       "regions": 6
     },
     {
@@ -1201,6 +1107,30 @@
     {
       "name": "Elmts",
       "regions": 5
+    },
+    {
+      "name": "Res",
+      "regions": 5
+    },
+    {
+      "name": "N0",
+      "regions": 5
+    },
+    {
+      "name": "A1",
+      "regions": 5
+    },
+    {
+      "name": "y_r",
+      "regions": 5
+    },
+    {
+      "name": "subMeasuredXYZ",
+      "regions": 4
+    },
+    {
+      "name": "P1",
+      "regions": 4
     }
   ]
 }
