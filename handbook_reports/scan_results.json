@@ -3,13 +3,13 @@
   "binary": "C:\\Users\\andrei\\Documents\\Craft Anything\\mathcad-2\\calcnote-math-exp\\target\\release\\calcnote-mcp.exe",
   "overall": {
     "total_files": 261,
-    "clean_files": 101,
-    "error_files": 160,
+    "clean_files": 112,
+    "error_files": 148,
     "load_error_files": 0,
-    "timeout_files": 0,
+    "timeout_files": 1,
     "crash_files": 0,
-    "total_regions": 14172,
-    "total_errors": 1737
+    "total_regions": 14113,
+    "total_errors": 1537
   },
   "packs": {
     "datapack": {
@@ -20,41 +20,41 @@
       "timeout_files": 0,
       "crash_files": 0,
       "total_regions": 4631,
-      "total_errors": 898,
-      "total_calc_ms": 885.8
+      "total_errors": 858,
+      "total_calc_ms": 1836.26
     },
     "improc": {
       "total_files": 99,
-      "clean_files": 50,
-      "error_files": 49,
+      "clean_files": 57,
+      "error_files": 42,
       "load_error_files": 0,
       "timeout_files": 0,
       "crash_files": 0,
       "total_regions": 4303,
-      "total_errors": 325,
-      "total_calc_ms": 11507.83
+      "total_errors": 213,
+      "total_calc_ms": 14035.34
     },
     "signal": {
       "total_files": 48,
-      "clean_files": 14,
-      "error_files": 34,
+      "clean_files": 17,
+      "error_files": 31,
       "load_error_files": 0,
       "timeout_files": 0,
       "crash_files": 0,
       "total_regions": 2672,
-      "total_errors": 161,
-      "total_calc_ms": 1220.7
+      "total_errors": 130,
+      "total_calc_ms": 1317.26
     },
     "wavelets": {
       "total_files": 47,
-      "clean_files": 21,
-      "error_files": 26,
+      "clean_files": 22,
+      "error_files": 24,
       "load_error_files": 0,
-      "timeout_files": 0,
+      "timeout_files": 1,
       "crash_files": 0,
-      "total_regions": 2566,
-      "total_errors": 353,
-      "total_calc_ms": 7327.25
+      "total_regions": 2507,
+      "total_errors": 336,
+      "total_calc_ms": 11417.12
     }
   },
   "top_errors": [
@@ -65,8 +65,8 @@
     },
     {
       "error": "M is not defined",
-      "regions": 37,
-      "files": 17
+      "regions": 29,
+      "files": 14
     },
     {
       "error": "data is not defined",
@@ -79,29 +79,9 @@
       "files": 3
     },
     {
-      "error": "expected ')'",
-      "regions": 25,
-      "files": 8
-    },
-    {
       "error": "y is not defined",
       "regions": 25,
       "files": 7
-    },
-    {
-      "error": "i is not defined",
-      "regions": 22,
-      "files": 13
-    },
-    {
-      "error": "w is not defined",
-      "regions": 22,
-      "files": 5
-    },
-    {
-      "error": "only vectors and matrices can be indexed",
-      "regions": 21,
-      "files": 10
     },
     {
       "error": "basis is not defined",
@@ -114,12 +94,17 @@
       "files": 13
     },
     {
-      "error": "c is not defined",
+      "error": "i is not defined",
+      "regions": 20,
+      "files": 12
+    },
+    {
+      "error": "expected ')'",
       "regions": 18,
       "files": 5
     },
     {
-      "error": "column index out of range (ORIGIN=0)",
+      "error": "c is not defined",
       "regions": 18,
       "files": 5
     },
@@ -129,8 +114,23 @@
       "files": 3
     },
     {
+      "error": "w is not defined",
+      "regions": 17,
+      "files": 4
+    },
+    {
       "error": "b is not defined",
       "regions": 17,
+      "files": 7
+    },
+    {
+      "error": "column index out of range (ORIGIN=0)",
+      "regions": 17,
+      "files": 4
+    },
+    {
+      "error": "only vectors and matrices can be indexed",
+      "regions": 16,
       "files": 7
     },
     {
@@ -144,13 +144,13 @@
       "files": 1
     },
     {
-      "error": "f is a function; call it like f(x)",
-      "regions": 13,
-      "files": 8
-    },
-    {
       "error": "entropy is a function; call it like entropy(x)",
       "regions": 13,
+      "files": 6
+    },
+    {
+      "error": "t is not defined",
+      "regions": 12,
       "files": 6
     },
     {
@@ -159,24 +159,14 @@
       "files": 1
     },
     {
-      "error": "mask is not a known function",
-      "regions": 12,
-      "files": 4
-    },
-    {
-      "error": "symmetric boundary transforms are not yet implemented; use dwt/idwt for periodic boundaries",
-      "regions": 12,
-      "files": 7
-    },
-    {
-      "error": "t is not defined",
-      "regions": 11,
-      "files": 6
-    },
-    {
       "error": "X is not defined",
       "regions": 11,
       "files": 4
+    },
+    {
+      "error": "f is a function; call it like f(x)",
+      "regions": 11,
+      "files": 7
     },
     {
       "error": "x is not defined",
@@ -224,6 +214,11 @@
       "files": 1
     },
     {
+      "error": "expected integer in 0..=0",
+      "regions": 9,
+      "files": 3
+    },
+    {
       "error": "β is not defined",
       "regions": 8,
       "files": 4
@@ -234,24 +229,9 @@
       "files": 3
     },
     {
-      "error": "n is not defined",
-      "regions": 8,
-      "files": 4
-    },
-    {
       "error": "c_fit is not defined",
       "regions": 8,
       "files": 1
-    },
-    {
-      "error": "CFFT expects a nonempty vector",
-      "regions": 8,
-      "files": 5
-    },
-    {
-      "error": "R is not defined",
-      "regions": 8,
-      "files": 2
     },
     {
       "error": "color image requires three horizontal planes",
@@ -259,24 +239,9 @@
       "files": 1
     },
     {
-      "error": "Q is not defined",
-      "regions": 8,
-      "files": 4
-    },
-    {
-      "error": "mag requires real numeric arguments",
-      "regions": 8,
-      "files": 5
-    },
-    {
       "error": "phase requires real numeric arguments",
       "regions": 8,
       "files": 3
-    },
-    {
-      "error": "timefreq expects numeric arguments",
-      "regions": 8,
-      "files": 2
     },
     {
       "error": "MeasuredXYZ is not defined",
@@ -305,11 +270,6 @@
     },
     {
       "error": "Spline is not defined",
-      "regions": 7,
-      "files": 2
-    },
-    {
-      "error": "head is not defined",
       "regions": 7,
       "files": 2
     },
@@ -344,30 +304,70 @@
       "files": 3
     },
     {
-      "error": "rgbimg is not defined",
-      "regions": 6,
-      "files": 3
-    },
-    {
-      "error": "expected nonempty array",
+      "error": "expected a nonempty finite real image without units",
       "regions": 6,
       "files": 5
+    },
+    {
+      "error": "shape_features is not a known function",
+      "regions": 6,
+      "files": 4
+    },
+    {
+      "error": "Q is not defined",
+      "regions": 6,
+      "files": 3
     },
     {
       "error": "Tc is not defined",
       "regions": 6,
       "files": 1
+    },
+    {
+      "error": "waveterp2d is not a known function",
+      "regions": 6,
+      "files": 1
+    },
+    {
+      "error": "unexpected text at the end",
+      "regions": 5,
+      "files": 3
+    },
+    {
+      "error": "α is not defined",
+      "regions": 5,
+      "files": 3
+    },
+    {
+      "error": "Residuals is a function; call it like Residuals(x)",
+      "regions": 5,
+      "files": 1
+    },
+    {
+      "error": "subData2 is not defined",
+      "regions": 5,
+      "files": 1
+    },
+    {
+      "error": "Signal is not defined",
+      "regions": 5,
+      "files": 1
+    },
+    {
+      "error": "batch1 is not defined",
+      "regions": 5,
+      "files": 2
     }
   ],
   "top_missing_functions": [
     {
-      "name": "mask",
-      "regions": 12,
+      "name": "shape_features",
+      "regions": 6,
       "files": 4,
       "example": {
-        "file": "improc/BrainSeg.xmcd",
-        "text": "finalbrain := mask(head, 255 * brain3)",
-        "error": "mask is not a known function"
+        "file": "improc/Machine.xmcd",
+        "text": "fea := shape_features(clabbg)",
+        "error": "shape_features is not a known function"
       }
     },
     {
@@ -378,6 +378,16 @@
         "file": "wavelets/Wavete2d.xmcd",
         "text": "Q[i, j] := waveterp2d(i, j, w, 1, 1, 0, thisWave)",
         "error": "waveterp2d is not a known function"
+      }
+    },
+    {
+      "name": "extract",
+      "regions": 5,
+      "files": 4,
+      "example": {
+        "file": "improc/Hist.xmcd",
+        "text": "G := extract(test, 2)",
+        "error": "extract is not a known function"
       }
     },
     {
@@ -398,16 +408,6 @@
         "file": "wavelets/Get_subb.xmcd",
         "text": "sbf := get_smooth(w, 3)",
         "error": "get_smooth is not a known function"
-      }
-    },
-    {
-      "name": "shape_features",
-      "regions": 4,
-      "files": 2,
-      "example": {
-        "file": "improc/ocr.xmcd",
-        "text": "m_fea := shape_features(Mcomp)",
-        "error": "shape_features is not a known function"
       }
     },
     {
@@ -468,6 +468,16 @@
         "file": "datapack/statspline.xmcd",
         "text": "Binterp(x[index], b)[0] =",
         "error": "Binterp is not a known function"
+      }
+    },
+    {
+      "name": "skeleton",
+      "regions": 2,
+      "files": 2,
+      "example": {
+        "file": "improc/Corn.xmcd",
+        "text": "bEdges := skeleton(bEdges)",
+        "error": "skeleton is not a known function"
       }
     },
     {
@@ -561,6 +571,66 @@
       }
     },
     {
+      "name": "difedge",
+      "regions": 1,
+      "files": 1,
+      "example": {
+        "file": "improc/Edges.xmcd",
+        "text": "Rdif := difedge(R)",
+        "error": "difedge is not a known function"
+      }
+    },
+    {
+      "name": "freichen",
+      "regions": 1,
+      "files": 1,
+      "example": {
+        "file": "improc/Edges.xmcd",
+        "text": "Rfre := freichen(R)",
+        "error": "freichen is not a known function"
+      }
+    },
+    {
+      "name": "roberts",
+      "regions": 1,
+      "files": 1,
+      "example": {
+        "file": "improc/Edges.xmcd",
+        "text": "Rrob := roberts(R)",
+        "error": "roberts is not a known function"
+      }
+    },
+    {
+      "name": "laplace4",
+      "regions": 1,
+      "files": 1,
+      "example": {
+        "file": "improc/Laplace.xmcd",
+        "text": "L4 := equalize(scale(laplace4(R), 0, 255))",
+        "error": "laplace4 is not a known function"
+      }
+    },
+    {
+      "name": "laplace8",
+      "regions": 1,
+      "files": 1,
+      "example": {
+        "file": "improc/Laplace.xmcd",
+        "text": "L8 := equalize(scale(laplace8(R), 0, 255))",
+        "error": "laplace8 is not a known function"
+      }
+    },
+    {
+      "name": "laplace24",
+      "regions": 1,
+      "files": 1,
+      "example": {
+        "file": "improc/Laplace.xmcd",
+        "text": "L24 := equalize(scale(laplace24(R), 0, 255))",
+        "error": "laplace24 is not a known function"
+      }
+    },
+    {
       "name": "immse",
       "regions": 1,
       "files": 1,
@@ -591,16 +661,6 @@
       }
     },
     {
-      "name": "skeleton",
-      "regions": 1,
-      "files": 1,
-      "example": {
-        "file": "improc/Skeleton.xmcd",
-        "text": "M1 := skeleton(binarize(M, 128))",
-        "error": "skeleton is not a known function"
-      }
-    },
-    {
       "name": "centsmooth",
       "regions": 1,
       "files": 1,
@@ -618,6 +678,16 @@
         "file": "improc/Smooth.xmcd",
         "text": "orthogonal := orthosmooth(R)",
         "error": "orthosmooth is not a known function"
+      }
+    },
+    {
+      "name": "invert2",
+      "regions": 1,
+      "files": 1,
+      "example": {
+        "file": "improc/Thresh.xmcd",
+        "text": "Qsinv := invert2(Qs)",
+        "error": "invert2 is not a known function"
       }
     },
     {
@@ -911,16 +981,6 @@
       }
     },
     {
-      "name": "put_smooth2d",
-      "regions": 1,
-      "files": 1,
-      "example": {
-        "file": "wavelets/Put_subb.xmcd",
-        "text": "M2 := put_smooth2d(M2, 3, N)",
-        "error": "put_smooth2d is not a known function"
-      }
-    },
-    {
       "name": "swaveterp2d",
       "regions": 1,
       "files": 1,
@@ -948,7 +1008,7 @@
     },
     {
       "name": "M",
-      "regions": 37
+      "regions": 29
     },
     {
       "name": "data",
@@ -963,16 +1023,12 @@
       "regions": 25
     },
     {
-      "name": "i",
-      "regions": 22
-    },
-    {
-      "name": "w",
-      "regions": 22
-    },
-    {
       "name": "basis",
       "regions": 21
+    },
+    {
+      "name": "i",
+      "regions": 20
     },
     {
       "name": "c",
@@ -980,6 +1036,10 @@
     },
     {
       "name": "spots",
+      "regions": 17
+    },
+    {
+      "name": "w",
       "regions": 17
     },
     {
@@ -995,12 +1055,12 @@
       "regions": 13
     },
     {
-      "name": "Out",
+      "name": "t",
       "regions": 12
     },
     {
-      "name": "t",
-      "regions": 11
+      "name": "Out",
+      "regions": 12
     },
     {
       "name": "X",
@@ -1043,19 +1103,7 @@
       "regions": 8
     },
     {
-      "name": "n",
-      "regions": 8
-    },
-    {
       "name": "c_fit",
-      "regions": 8
-    },
-    {
-      "name": "R",
-      "regions": 8
-    },
-    {
-      "name": "Q",
       "regions": 8
     },
     {
@@ -1083,10 +1131,6 @@
       "regions": 7
     },
     {
-      "name": "head",
-      "regions": 7
-    },
-    {
       "name": "MR",
       "regions": 7
     },
@@ -1100,6 +1144,22 @@
     },
     {
       "name": "j",
+      "regions": 6
+    },
+    {
+      "name": "r",
+      "regions": 6
+    },
+    {
+      "name": "index",
+      "regions": 6
+    },
+    {
+      "name": "Q",
+      "regions": 6
+    },
+    {
+      "name": "Tc",
       "regions": 6
     }
   ]
