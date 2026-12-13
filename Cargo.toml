@@ -38,6 +38,10 @@ calamine = { version = "0.40", default-features = false }
 
 # MIT OR Apache-2.0
 rayon = "1"
+num-dual = "0.12"
+levenberg-marquardt = "0.15"
+cobyla = "1"
+nalgebra = { version = "0.34", default-features = false, features = ["std"] }
 
 [profile.dev.package."*"]
 opt-level = 2

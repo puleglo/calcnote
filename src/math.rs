@@ -2439,20 +2439,7 @@ fn special(name: &str, args: &[Expr], env: &Env) -> Option<Result<Value, String>
         "deriv" if args.len() == 3 => (|| {
             let var = bound_var(&args[1])?;
             let vx = eval(&args[2], env)?;
-            let dx = vx.dims();
-            let x = vx.scalar()?;
-            let h = env.tol().clamp(1e-8, 1e-5) * x.abs().max(1e-3);
-            let f = |x: f64| eval(&args[0], &with_var(env, &var, Value::Num(x, dx)));
-            let hi = f(x + h)?;
-            let lo = f(x - h)?;
-            let fd = hi.dims();
-            let out_dims = dims_add(&fd, &dx, -1.0);
-            if matches!(hi, Value::Complex(..)) || matches!(lo, Value::Complex(..)) {
-                let d = (hi.as_complex()? - lo.as_complex()?) * Complex::new(1.0 / (2.0 * h), 0.0);
-                Ok(Value::from_complex(d, out_dims))
-            } else {
-                Ok(Value::Num((hi.scalar()? - lo.scalar()?) / (2.0 * h), out_dims))
-            }
+            first_derivative(&args[0], &var, &vx, env)
         })(),
         "deriv" if args.len() == 4 => (|| {
             let var = bound_var(&args[1])?;
@@ -2461,7 +2448,8 @@ fn special(name: &str, args: &[Expr], env: &Env) -> Option<Result<Value, String>
             if order.fract() != 0.0 || !(1.0..=5.0).contains(&order) {
                 return Err("deriv order must be an integer from 1 to 5".into());
             }
-            finite_derivative(&args[0], &var, &at, order as usize, env)
+            if order == 1.0 { first_derivative(&args[0], &var, &at, env) }
+            else { finite_derivative(&args[0], &var, &at, order as usize, env) }
         })(),
         "lim" | "lim_r" | "lim_l" => numerical_limit(name, args, env),
         "grad" => gradient(args, env),
@@ -2709,6 +2697,67 @@ fn create_mesh(args: &[Expr], env: &Env) -> Result<Value, String> {
     ])
 }
 
+/// Evaluate only smooth real scalar syntax. Unsupported syntax uses the numerical path.
+fn ad_eval(expr: &Expr, env: &Env, seeds: &FxHashMap<String, num_dual::Dual64>, depth: usize) -> Result<num_dual::Dual64, String> {
+    use num_dual::{Dual64, DualNum};
+    if depth > 128 { return Err("AD recursion limit".into()); }
+    let run = |e: &Expr| ad_eval(e, env, seeds, depth + 1);
+    let unsupported = || "unsupported AD expression".to_string();
+    let value = match expr {
+        Expr::Num(x) => Dual64::new(*x, 0.0),
+        Expr::Var(n) => if let Some(x) = seeds.get(n) { *x } else {
+            match eval(expr, env)? { Value::Num(x, _) => Dual64::new(x, 0.0), _ => return Err(unsupported()) }
+        },
+        Expr::Paren(e) => run(e)?,
+        Expr::Neg(e) => -run(e)?,
+        Expr::Abs(e) => { let x = run(e)?; if x.re == 0.0 { return Err(unsupported()); } if x.re < 0.0 { -x } else { x } },
+        Expr::ImplMul(a,b) => run(a)? * run(b)?,
+        Expr::Bin(op,a,b) => { let (a,b) = (run(a)?,run(b)?); match op {
+            '+' => a+b, '-' => a-b, '*' => a*b, '/' => a/b, _ => return Err(unsupported())
+        } },
+        Expr::Pow(a,b) => { let (a,b) = (run(a)?,run(b)?);
+            if b.eps == 0.0 { a.powf(b.re) } else { (b*a.ln()).exp() }
+        },
+        Expr::Call(n,args) => {
+            let xs = args.iter().map(run).collect::<Result<Vec<_>,_>>()?;
+            if let Some(f) = env.get_func(n) {
+                if xs.len() != f.params.len() { return Err(unsupported()); }
+                let mut local = (*f.env).clone();
+                let mut bindings = FxHashMap::default();
+                for ((name,x),arg) in f.params.iter().zip(&xs).zip(args) {
+                    bindings.insert(name.clone(), *x);
+                    local.vars.insert(name.clone(), Binding::Val(eval(arg,env)?));
+                }
+                ad_eval(&f.body, &local, &bindings, depth+1)?
+            } else if xs.len() == 2 && n == "log" { xs[0].ln()/xs[1].ln() }
+            else if xs.len() == 1 { let x=xs[0]; match n.as_str() {
+                "sqrt" => x.sqrt(), "abs" if x.re != 0.0 => if x.re < 0.0 {-x} else {x},
+                "exp" => x.exp(), "ln" => x.ln(), "log" => x.ln()/10.0_f64.ln(),
+                "sin" => x.sin(), "cos" => x.cos(), "tan" => x.tan(),
+                "sinh" => x.sinh(), "cosh" => x.cosh(), "tanh" => x.tanh(),
+                "asin" => x.asin(), "acos" => x.acos(), "atan" => x.atan(),
+                "asinh" => x.asinh(), "acosh" => x.acosh(), "atanh" => x.atanh(),
+                _ => return Err(unsupported())
+            }} else { return Err(unsupported()); }
+        },
+        _ => return Err(unsupported())
+    };
+    if value.re.is_finite() && value.eps.is_finite() { Ok(value) } else { Err("non-finite AD value".into()) }
+}
+
+fn first_derivative(expr: &Expr, var: &str, at: &Value, env: &Env) -> Result<Value, String> {
+    let automatic = || -> Result<Value,String> {
+        let local = with_var(env, var, at.clone());
+        let value = eval(expr, &local)?;
+        if !matches!(value, Value::Num(..)) || !matches!(at, Value::Num(..)) { return Err("AD needs real scalars".into()); }
+        let mut seeds = FxHashMap::default();
+        seeds.insert(var.into(), num_dual::Dual64::new(at.scalar()?, 1.0));
+        let d = ad_eval(expr, &local, &seeds, 0)?;
+        Ok(Value::Num(d.eps, dims_add(&value.dims(), &at.dims(), -1.0)))
+    };
+    automatic().or_else(|_| finite_derivative(expr, var, at, 1, env))
+}
+
 fn finite_derivative(expr: &Expr, var: &str, at: &Value, order: usize, env: &Env) -> Result<Value, String> {
     const POINTS: usize = 9;
     let x = at.scalar()?;
@@ -2724,7 +2773,7 @@ fn finite_derivative(expr: &Expr, var: &str, at: &Value, order: usize, env: &Env
     let weights = solve_linear_sys(&powers, &rhs, POINTS, 1)?;
     let h = f64::EPSILON.powf(1.0 / POINTS as f64) * x.abs().max(1.0);
     let mut local = env.clone();
-    let mut result = 0.0;
+    let mut result = Complex::new(0.0, 0.0);
     let mut dims = None;
     for (&offset, weight) in offsets.iter().zip(weights) {
         if weight.abs() < f64::EPSILON {
@@ -2736,9 +2785,9 @@ fn finite_derivative(expr: &Expr, var: &str, at: &Value, order: usize, env: &Env
         if !dims_eq(dims.get_or_insert(value_dims), &value_dims) {
             return Err("derivative samples must have matching units".into());
         }
-        result += weight * value.scalar()?;
+        result = result + value.as_complex()?.scale(weight);
     }
-    Ok(Value::Num(result / h.powi(order as i32), dims_add(&dims.unwrap_or(NODIM), &at.dims(), -(order as f64))))
+    Ok(Value::from_complex(result.scale(1.0 / h.powi(order as i32)), dims_add(&dims.unwrap_or(NODIM), &at.dims(), -(order as f64))))
 }
 
 fn gradient(args: &[Expr], env: &Env) -> Result<Value, String> {
@@ -2751,7 +2800,7 @@ fn gradient(args: &[Expr], env: &Env) -> Result<Value, String> {
     for var in vars {
         let name = bound_var(var)?;
         let at = eval(var, env)?;
-        let value = finite_derivative(expr, &name, &at, 1, env)?;
+        let value = first_derivative(expr, &name, &at, env)?;
         let value_dims = value.dims();
         if !dims_eq(dims.get_or_insert(value_dims), &value_dims) {
             return Err("gradient components must have matching units".into());
@@ -4624,6 +4673,26 @@ fn collect_constraint_residuals(e: &Expr, env: &Env, out: &mut Vec<f64>) -> Resu
     }
 }
 
+/// Signed margins for COBYLA, whose feasible region is margin >= 0.
+fn constraint_margins(e: &Expr, env: &Env, out: &mut Vec<f64>) -> Result<(), String> {
+    match e {
+        Expr::Paren(e) => constraint_margins(e, env, out),
+        Expr::Cmp("?",a,b) => { constraint_margins(a,env,out)?; constraint_margins(b,env,out) },
+        Expr::Cmp(op @ ("==" | "<=" | "<" | ">=" | ">"),a,b) => {
+            let a=eval(a,env)?; let b=eval(b,env)?;
+            if !dims_eq(&a.dims(), &b.dims()) { return Err("constraint units don't match".into()); }
+            let av=a.to_vec(); let bv=b.to_vec();
+            if av.len()!=1 && bv.len()!=1 && av.len()!=bv.len() { return Err("constraint sizes don't match".into()); }
+            for i in 0..av.len().max(bv.len()) {
+                let d=av[i.min(av.len()-1)]-bv[i.min(bv.len()-1)];
+                match *op { "==" => { out.push(d); out.push(-d); }, "<=" | "<" => out.push(-d), _ => out.push(d) }
+            }
+            Ok(())
+        },
+        _ => { for d in eval(e,env)?.to_vec() { out.push(d); out.push(-d); } Ok(()) }
+    }
+}
+
 fn residual_cost(r: &[f64]) -> (f64, f64) {
     let s = r.iter().map(|v| v * v).sum::<f64>();
     let max_r = r.iter().map(|v| v.abs()).fold(0.0f64, f64::max);
@@ -4675,99 +4744,51 @@ fn integrate_gk15(
 }
 
 fn levenberg_marquardt(
-    mut x: Vec<f64>, max_iters: usize,
+    x: Vec<f64>, max_iters: usize,
     eval_res: impl Fn(&[f64]) -> Result<Vec<f64>, String>,
 ) -> Result<(Vec<f64>, f64, f64, bool), String> {
-    let n = x.len();
-    let mut r = eval_res(&x)?;
-    let (mut cost, mut max_r) = residual_cost(&r);
-    let m = r.len();
-    let mut lambda = 1e-3f64;
-    let mut stationary = false;
-    for _ in 0..max_iters {
-        if max_r < 1e-12 {
-            stationary = true;
-            break;
+    use nalgebra::{DVector, DMatrix, Dyn, Owned};
+    use levenberg_marquardt::{LeastSquaresProblem, LevenbergMarquardt};
+    struct Problem<F> { x: DVector<f64>, f: F, m: usize }
+    impl<F: Fn(&[f64]) -> Result<Vec<f64>, String>> LeastSquaresProblem<f64, Dyn, Dyn> for Problem<F> {
+        type ResidualStorage = Owned<f64, Dyn>;
+        type JacobianStorage = Owned<f64, Dyn, Dyn>;
+        type ParameterStorage = Owned<f64, Dyn>;
+        fn set_params(&mut self, x: &DVector<f64>) { self.x = x.clone(); }
+        fn params(&self) -> DVector<f64> { self.x.clone() }
+        fn residuals(&self) -> Option<DVector<f64>> {
+            let mut r = (self.f)(self.x.as_slice()).ok()?;
+            if r.len() != self.m || !r.iter().all(|v| v.is_finite()) { return None; }
+            // MINPACK requires at least as many residuals as parameters.
+            r.resize(self.m.max(self.x.len()), 0.0);
+            Some(DVector::from_vec(r))
         }
-        let mut jac = vec![0.0; m * n];
-        for j in 0..n {
-            let h = 1e-7 * x[j].abs().max(1.0);
-            let mut xp = x.clone();
-            let mut xm = x.clone();
-            xp[j] += h;
-            xm[j] -= h;
-            match (eval_res(&xp), eval_res(&xm)) {
-                (Ok(rp), Ok(rm)) if rp.len() == m && rm.len() == m => {
-                    for i in 0..m {
-                        let d = (rp[i] - rm[i]) / (2.0 * h);
-                        jac[i * n + j] = if d.is_finite() { d } else { 0.0 };
-                    }
-                }
-                (Ok(rp), _) if rp.len() == m => {
-                    for i in 0..m {
-                        let d = (rp[i] - r[i]) / h;
-                        jac[i * n + j] = if d.is_finite() { d } else { 0.0 };
-                    }
-                }
-                _ => {}
-            }
-        }
-        let mut jtj = vec![0.0; n * n];
-        let mut g = vec![0.0; n];
-        for i in 0..n {
-            for j in i..n {
-                let v: f64 = (0..m).map(|k| jac[k * n + i] * jac[k * n + j]).sum();
-                jtj[i * n + j] = v;
-                jtj[j * n + i] = v;
-            }
-            g[i] = -(0..m).map(|k| jac[k * n + i] * r[k]).sum::<f64>();
-        }
-        let g_max = g.iter().map(|v| v.abs()).fold(0.0_f64, f64::max);
-        if g_max < 1e-8 * (1.0 + cost) {
-            stationary = true;
-            break;
-        }
-        let mut accepted = false;
-        for _ in 0..15 {
-            let mut mat_a = jtj.clone();
-            for i in 0..n {
-                mat_a[i * n + i] += lambda * jtj[i * n + i].max(1.0);
-            }
-            if let Ok(step) = solve_linear_sys(&mat_a, &g, n, 1) {
-                let step_norm = step.iter().map(|v| v * v).sum::<f64>().sqrt();
-                let x_norm = x.iter().map(|v| v * v).sum::<f64>().sqrt();
-                let x_new: Vec<f64> = x.iter().zip(&step).map(|(a, b)| a + b).collect();
-                if x_new.iter().all(|v| v.is_finite()) {
-                    if let Ok(r_new) = eval_res(&x_new) {
-                        let (c_new, mr_new) = residual_cost(&r_new);
-                        if c_new < cost && c_new.is_finite() {
-                            let dc = (cost - c_new).abs();
-                            x = x_new;
-                            r = r_new;
-                            cost = c_new;
-                            max_r = mr_new;
-                            lambda = (lambda * 0.3).max(1e-12);
-                            accepted = true;
-                            if step_norm < 1e-10 * (1.0 + x_norm)
-                                || (dc < 1e-12 * (1.0 + cost) && step_norm < 1e-7 * (1.0 + x_norm))
-                            {
-                                return Ok((x, cost, max_r, true));
-                            }
-                            break;
-                        }
-                    }
+        fn jacobian(&self) -> Option<DMatrix<f64>> {
+            let base = self.residuals()?;
+            let mut jac = DMatrix::zeros(base.len(), self.x.len());
+            for j in 0..self.x.len() {
+                let h = f64::EPSILON.cbrt() * self.x[j].abs().max(1.0);
+                let mut p = self.x.clone(); let mut m = self.x.clone();
+                p[j] += h; m[j] -= h;
+                let rp = (self.f)(p.as_slice()); let rm = (self.f)(m.as_slice());
+                for i in 0..self.m {
+                    jac[(i,j)] = match (&rp,&rm) {
+                        (Ok(p),Ok(m)) if p.len()==self.m && m.len()==self.m => (p[i]-m[i])/(2.0*h),
+                        (Ok(p),_) if p.len()==self.m => (p[i]-base[i])/h,
+                        (_,Ok(m)) if m.len()==self.m => (base[i]-m[i])/h,
+                        _ => return None,
+                    };
                 }
             }
-            lambda *= 5.0;
-            if lambda > 1e12 {
-                break;
-            }
-        }
-        if !accepted {
-            break;
+            Some(jac)
         }
     }
-    Ok((x, cost, max_r, stationary))
+    let m = eval_res(&x)?.len();
+    let problem = Problem { x: DVector::from_vec(x), f: &eval_res, m };
+    let (result, report) = LevenbergMarquardt::new().with_tol(1e-12).with_patience(max_iters.max(1)).minimize(problem);
+    let x = result.x.as_slice().to_vec();
+    let (cost,max) = residual_cost(&eval_res(&x)?);
+    Ok((x,cost,max,report.termination.was_successful()))
 }
 
 fn nelder_mead(
@@ -4882,6 +4903,33 @@ fn optimize(args: &[Expr], env: &Env, maximize: bool) -> Result<Value, String> {
             Err("objective or constraints have no finite value".into())
         }
     };
+    if !constraints.is_empty() {
+        let margins = |point: &[f64]| -> Result<Vec<f64>,String> {
+            let mut local=env.clone(); local.solve_constraints=None;
+            for ((name,&dim),&x) in names.iter().zip(&dims).zip(point) {
+                local.vars.insert(name.clone(),Binding::Val(Value::Num(x,dim)));
+            }
+            let mut out=Vec::new();
+            for e in constraints { constraint_margins(e,&local,&mut out)?; }
+            Ok(out)
+        };
+        let count=margins(&start)?.len();
+        let cons: Vec<_>=(0..count).map(|i| {
+            let margins=&margins;
+            move |x: &[f64], _: &mut ()| margins(x).ok().and_then(|v| v.get(i).copied()).unwrap_or(-1e100)
+        }).collect();
+        let result=cobyla::minimize(
+            |x: &[f64], _: &mut ()| assess(x).map_or(1e100, |v| v.0),
+            &start, &vec![(f64::NEG_INFINITY,f64::INFINITY);start.len()], &cons, (),
+            10000, cobyla::RhoBeg::All(0.5),
+            Some(cobyla::StopTols { xtol_abs: vec![1e-10;start.len()], ..Default::default() }),
+        );
+        let point=match result { Ok((_,x,_)) | Err((_,x,_)) => x };
+        if assess(&point).is_ok_and(|(_,_,r)| r <= env.tol().clamp(1e-10,1e-8)) {
+            return if point.len()==1 { Ok(Value::Num(point[0],dims[0])) }
+            else { Ok(Value::Mat(Matrix::real_with_range(point.len(),1,point,dims[0],false))) };
+        }
+    }
     let scale = assess(&start).map_or(1.0, |(value, _, _)| value.abs().max(1.0));
     let mut penalty = if constraints.is_empty() { 0.0 } else { 10.0 };
     let passes = if constraints.is_empty() { 1 } else { 8 };
@@ -5812,6 +5860,56 @@ mod tests {
         let region = &calc.results[&output];
         assert!(region.error.is_none(), "{:?}", region.error);
         assert!((region.shown.as_ref().unwrap().value.scalar().unwrap() - 2.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn stage3a_machine_precision_ad() {
+        let x=1.2_f64;
+        let expected=2.0*x*(x*x).exp()*((x*x).exp()).cos();
+        for expr in ["deriv(sin(exp(x^2)), x, 1.2)", "deriv(sin(exp(x^2)), x, 1.2, 1)"] {
+            assert!((run(&[expr]).scalar().unwrap()-expected).abs()<1e-13);
+        }
+        let (x,y)=(0.7_f64,0.9_f64);
+        let actual=run(&["x := 0.7", "y := 0.9", "grad(x^2 * sin(y) + exp(x * y), x, y)"]).to_vec();
+        for (a,e) in actual.iter().zip([2.0*x*y.sin()+y*(x*y).exp(), x*x*y.cos()+x*(x*y).exp()]) {
+            assert!((a-e).abs()<1e-13, "{a} != {e}");
+        }
+        assert_close(run(&["f(t) := sin(t^2)", "deriv(f(x), x, 0.7)"]).scalar().unwrap(),1.4*0.49_f64.cos());
+    }
+
+    #[test]
+    fn stage3a_nonlinear_constrained_optimization() {
+        use crate::model::{Sheet,Kind,calculate};
+        for objective in ["Minimize((x-3)^2+(y-4)^2,x,y) =", "Maximize(-((x-3)^2+(y-4)^2),x,y) ="] {
+            let mut s=Sheet::default();
+            for (i,e) in ["x := 0", "y := 0", "Given", "x^2+y^2 <= 4"].iter().enumerate() {
+                s.add(Kind::Math,0.0,i as f32*30.0,*e);
+            }
+            let id=s.add(Kind::Math,0.0,150.0,objective);
+            let c=calculate(&s); let r=&c.results[&id];
+            assert!(r.error.is_none(), "{:?}",r.error);
+            let v=r.shown.as_ref().unwrap().value.to_vec();
+            for (a,e) in v.iter().zip([1.2,1.6]) { assert!((a-e).abs()<1e-6,"{v:?}"); }
+        }
+    }
+
+    #[test]
+    fn stage3a_minpack_residuals() {
+        let (x,c,r,ok)=levenberg_marquardt(vec![1.0,1.0],500,|x| Ok(vec![x[0]+x[1]-3.0,x[0]*x[0]+x[1]*x[1]-5.0,x[1]-1.0])).unwrap();
+        assert!(ok && c<1e-20 && r<1e-10,"{x:?} {c} {r}");
+        use crate::model::{Sheet,Kind,calculate};
+        for solver in ["Find(x) =", "Minerr(x) ="] {
+            let mut s=Sheet::default();
+            for (i,e) in ["x := 1", "Given", "x^2 == 9"].iter().enumerate() {
+                s.add(Kind::Math,0.0,i as f32*30.0,*e);
+            }
+            let id=s.add(Kind::Math,0.0,100.0,solver);
+            let c=calculate(&s); let r=&c.results[&id];
+            assert!(r.error.is_none(), "{:?}",r.error);
+            assert!((r.shown.as_ref().unwrap().value.scalar().unwrap()-3.0).abs()<1e-10);
+        }
+        let fit=run(&["vx := [1;2;3;4;5]", "expfit(vx, 2*exp(0.6*vx)+1)"]).to_vec();
+        for (a,e) in fit.iter().zip([2.0,0.6,1.0]) { assert!((a-e).abs()<1e-8); }
     }
 
     #[test]
