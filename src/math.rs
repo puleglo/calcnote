@@ -165,6 +165,7 @@ pub fn unit_table() -> Vec<(&'static str, f64, Dims)> {
         ("T", 1.0, d(0., 1., -2., -1., 0.)),
         // Angle, Dimensionless, Speed
         ("rad", 1.0, NODIM),
+        ("mrad", 1e-3, NODIM),
         ("deg", std::f64::consts::PI / 180.0, NODIM),
         ("°", std::f64::consts::PI / 180.0, NODIM),
         ("rev", 2.0 * std::f64::consts::PI, NODIM),
@@ -444,12 +445,24 @@ pub enum Value {
     Complex(f64, f64, Dims),
     Mat(Matrix),
     Str(String),
-    StrMat { rows: usize, cols: usize, data: Vec<String> },
+    StrMat { rows: usize, cols: usize, data: Vec<Value> },
 }
 
 impl Value {
     pub fn string_matrix_text(&self) -> String {
-        if let Value::StrMat {cols,data,..}=self { format!("[{}]",data.chunks(*cols).map(|r|r.iter().map(|s|quote_string(s)).collect::<Vec<_>>().join(", ")).collect::<Vec<_>>().join("; ")) } else { String::new() }
+        if let Value::StrMat {cols,data,..}=self { format!("[{}]",data.chunks(*cols).map(|r|r.iter().map(|s|s.cell_text()).collect::<Vec<_>>().join(", ")).collect::<Vec<_>>().join("; ")) } else { String::new() }
+    }
+    pub fn cell_text(&self) -> String {
+        match self { Self::Str(s) => quote_string(s), Self::StrMat {..} => self.string_matrix_text(), Self::Mat(m) => format!("[{}]", (0..m.rows).map(|r| (0..m.cols).map(|c| fmt_complex(m.get(r,c),m.get_imag(r,c),8)).collect::<Vec<_>>().join(", ")).collect::<Vec<_>>().join("; ")), Self::Num(x,_) => x.to_string(), Self::Complex(r,i,_) => format!("{r}+{i}i") }
+    }
+    fn cells(rows: usize, cols: usize, data: Vec<Value>) -> Result<Value,String> {
+        if data.iter().all(|v| matches!(v, Self::Num(..) | Self::Complex(..))) {
+            let dims = data.first().map(Value::dims).unwrap_or(NODIM);
+            if data.iter().all(|v| dims_eq(&dims,&v.dims())) {
+                return Ok(Self::Mat(Matrix::from_complex(rows,cols,data.iter().map(|v| v.as_complex().unwrap()),dims,false)));
+            }
+        }
+        Ok(Self::StrMat { rows, cols, data })
     }
     pub fn num(v: f64) -> Value {
         Value::Num(v, NODIM)
@@ -1459,6 +1472,7 @@ impl Env {
         e.vars.insert("pi".into(), Binding::Val(Value::num(std::f64::consts::PI)));
         e.vars.insert("e".into(), Binding::Val(Value::num(std::f64::consts::E)));
         e.vars.insert("∞".into(), Binding::Val(Value::num(f64::INFINITY)));
+        e.vars.insert("FRAME".into(), Binding::Val(Value::num(0.0)));
         e.vars.insert("ORIGIN".into(), Binding::Val(Value::num(0.0)));
         e.vars.insert("TOL".into(), Binding::Val(Value::num(0.001)));
         e.vars.insert("g".into(), Binding::Val(Value::Num(9.80665, d(1., 0., -2., 0., 0.))));
@@ -1949,28 +1963,9 @@ pub fn eval(e: &Expr, env: &Env) -> Result<Value, String> {
         }
         Expr::Matrix(rows) => {
             let values = rows.iter().flatten().map(|e| eval(e, env)).collect::<Result<Vec<_>,_>>()?;
-            if values.iter().any(|v| matches!(v, Value::Str(_))) {
-                let data = values.into_iter().map(|v| match v { Value::Str(s)=>Ok(s), _=>Err("string matrices require string elements".to_string()) }).collect::<Result<Vec<_>,_>>()?;
-                return Ok(Value::StrMat { rows: rows.len(), cols: rows[0].len(), data });
-            }
-            let mut data = vec![];
-            let mut dims: Option<Dims> = None;
-            for r in rows {
-                for c in r {
-                    let v = eval(c, env)?;
-                    let dv = v.dims();
-                    match dims {
-                        None => dims = Some(dv),
-                        Some(d0) if !dims_eq(&d0, &dv) => {
-                            return Err("all matrix elements must have the same unit".into());
-                        }
-                        _ => {}
-                    }
-                    data.push(v.as_complex()?);
-                }
-            }
-            Ok(Value::Mat(Matrix::from_complex(rows.len(), rows[0].len(), data, dims.unwrap_or(NODIM), false)))
+            return Value::cells(rows.len(), rows.first().map_or(0, Vec::len), values);
         }
+
         Expr::Range(a, step, b) => {
             let va = eval(a, env)?;
             let vb = eval(b, env)?;
@@ -2000,7 +1995,7 @@ pub fn eval(e: &Expr, env: &Env) -> Result<Value, String> {
                     Ok(x as usize)
                 };
                 let k=if idx.len()==1 && (*rows==1 || *cols==1) { check(&idx[0],data.len())? } else { check(&idx[0],*rows)?*cols+if idx.len()==2 {check(&idx[1],*cols)?} else {0} };
-                return Ok(Value::Str(data[k].clone()));
+                return Ok(data[k].clone());
             }
             let owned;
             let bound = unwrap_var_name(base).and_then(|name| env.get_var(name));
@@ -2236,6 +2231,10 @@ fn column_target(args: &[Expr]) -> Result<(String, Vec<Expr>), String> {
 }
 
 pub fn assign_index(name: &str, indices: &[Expr], expr: &Expr, env: &mut Env) -> Result<Value, String> {
+    assign_index_impl(name, indices, expr, env, true)
+}
+
+fn assign_index_impl(name: &str, indices: &[Expr], expr: &Expr, env: &mut Env, return_matrix: bool) -> Result<Value,String> {
     // Bind each distinct range variable once, even when it occurs in both indices.
     fn ranges(e: &Expr, env: &Env, out: &mut Vec<(String, Value)>) {
         match e {
@@ -2413,6 +2412,22 @@ pub fn assign_index(name: &str, indices: &[Expr], expr: &Expr, env: &mut Env) ->
             None
         };
         let v = eval(expr, env)?;
+        if matches!(v, Value::Mat(_) | Value::Str(_) | Value::StrMat {..}) || matches!(env.get_var(name), Some(Binding::Val(Value::StrMat {..}))) {
+            let (old_rows,old_cols,old_data)=match env.get_var(name) {
+                Some(Binding::Val(Value::StrMat {rows,cols,data})) => (*rows,*cols,data.clone()),
+                Some(Binding::Val(Value::Mat(m))) => (m.rows,m.cols,m.complex_values().map(|z|Value::from_complex(z,m.dims)).collect()),
+                None => (0,1,Vec::new()),
+                _ => return Err("indexed assignment requires a matrix".into())
+            };
+            let (r,c)=if c_idx.is_none() && old_rows==1 && old_cols>1 {(0,i0 as usize)} else {(i0 as usize,c_idx.unwrap_or(0))};
+            let (rows,cols)=(old_rows.max(r+1),old_cols.max(c+1));
+            if rows.saturating_mul(cols)>250_000 {return Err("matrix exceeds maximum size (250,000 elements)".into());}
+            let mut data=vec![Value::num(0.);rows*cols];
+            for i in 0..old_rows {for j in 0..old_cols {data[i*cols+j]=old_data[i*old_cols+j].clone();}}
+            data[r*cols+c]=v.clone();
+            env.vars.insert(name.to_owned(),Binding::Val(Value::StrMat {rows,cols,data}));
+            return Ok(v);
+        }
         let s = v.as_complex()?;
         let v_dims = v.dims();
         if let Some(Binding::Val(Value::Mat(mat))) = env.vars.get_mut(name) {
@@ -2424,7 +2439,7 @@ pub fn assign_index(name: &str, indices: &[Expr], expr: &Expr, env: &mut Env) ->
                 set_elem(mat, i0 as usize, 0, s, v_dims)?;
             }
             mat.normalize();
-            return Ok(Value::Mat(mat.clone()));
+            return Ok(if return_matrix { Value::Mat(mat.clone()) } else { v });
         }
         let mut mat = match env.get_var(name) {
             Some(Binding::Val(Value::Mat(m))) => m.clone(),
@@ -2470,7 +2485,7 @@ fn exec_prog_stmt(stmt: &ProgStmt, local_env: &mut Env) -> Result<ProgFlow, Stri
             Ok(ProgFlow::Next(Some(v)))
         }
         ProgStmt::LocalIndexDef(name, indices, expr) => {
-            let v = assign_index(name, indices, expr, local_env)?;
+            let v = assign_index_impl(name, indices, expr, local_env, false)?;
             Ok(ProgFlow::Next(Some(v)))
         }
         ProgStmt::If(cond, body) => {
@@ -2571,7 +2586,7 @@ fn special(name: &str, args: &[Expr], env: &Env) -> Option<Result<Value, String>
                     eval(&Expr::Var(var.clone()), env)?.real_vec()?
                 };
                 let is_sum = name == "sum" || name == "Σ";
-                let mut local = env.clone();
+                let mut local = Env::child_of(Arc::new(env.clone()), env.trace_log.clone());
                 let mut acc: Option<Value> = None;
                 for k in values {
                     local.vars.insert(var.clone(), Binding::Val(Value::num(k)));
@@ -3154,16 +3169,21 @@ pub fn bind_odesolve(name: &str, expr: &Expr, env: &mut Env) -> Option<Result<St
 }
 
 fn call(name: &str, args: &[Expr], env: &Env) -> Result<Value, String> {
+    if matches!(name,"col"|"row") && args.len()==2 && env.get_func(name).is_none() {
+        if let Some(Binding::Val(Value::Mat(m)))=unwrap_var_name(&args[0]).and_then(|n|env.get_var(n)) {
+            let x=eval(&args[1],env)?.plain_scalar("index")?.round()-env.origin();
+            let limit=if name=="col" {m.cols} else {m.rows};
+            if !x.is_finite() || x<0. || x>=limit as f64 {return Err(format!("{} index out of range",if name=="col" {"column"} else {"row"}));}
+            let k=x as usize;
+            return Ok(if name=="col" {Value::Mat(Matrix::from_complex(m.rows,1,(0..m.rows).map(|r|m.at(r*m.cols+k)),m.dims,false))} else {Value::Mat(Matrix::from_complex(1,m.cols,(0..m.cols).map(|c|m.at(k*m.cols+c)),m.dims,false))});
+        }
+    }
     // Shape queries must not copy the entire matrix in per-element expressions.
     if matches!(name, "rows" | "cols" | "length") && args.len() == 1 && env.get_func(name).is_none() {
         if let Some(Binding::Val(Value::Mat(m))) = unwrap_var_name(&args[0]).and_then(|n| env.get_var(n)) {
             return Ok(Value::num(match name { "rows" => m.rows, "cols" => m.cols, _ => m.len() } as f64));
         }
     }
-    if let Some(r) = special(name, args, env) {
-        return r;
-    }
-
     // User-defined function?
     if let Some(f) = env.get_func(name) {
         if f.params.len() != args.len() {
@@ -3185,6 +3205,10 @@ fn call(name: &str, args: &[Expr], env: &Env) -> Result<Value, String> {
         }
         fe.call_frame = Some((f.clone(), bound_args));
         return eval(&f.body, &fe);
+    }
+
+    if let Some(r) = special(name, args, env) {
+        return r;
     }
 
     if let Some(result) = ode::call(name, args, env) {
@@ -3299,8 +3323,27 @@ fn call(name: &str, args: &[Expr], env: &Env) -> Result<Value, String> {
         _ => {}
     }
 
-    if let [Value::StrMat { rows, cols, data }] = vals.as_slice() {
-        return match name { "rows"=>Ok(Value::num(*rows as f64)), "cols"=>Ok(Value::num(*cols as f64)), "length"=>Ok(Value::num(data.len() as f64)), _=>Err(format!("{name} expects numeric arguments")) };
+    if let Some(Value::StrMat {rows,cols,data}) = vals.first() {
+        match name {
+            "rows" | "cols" | "length" | "last" if vals.len()==1 => return Ok(Value::num(match name { "rows"=>*rows as f64, "cols"=>*cols as f64, "last"=>data.len() as f64-1.0+env.origin(), _=>data.len() as f64 })),
+            "submatrix" | "row" | "col" => {
+                need(if name=="submatrix" {5} else {2})?;
+                let index = |i:usize, limit:usize| -> Result<usize,String> {
+                    let x=vals[i].plain_scalar("index")?.round()-env.origin();
+                    if !x.is_finite() || x<0. || x>=limit as f64 {return Err("matrix index out of bounds".into());} Ok(x as usize)
+                };
+                let (r0,r1,c0,c1)=match name {
+                    "row" => {let r=index(1,*rows)?;(r,r,0,cols-1)},
+                    "col" => {let c=index(1,*cols)?;(0,rows-1,c,c)},
+                    _ => (index(1,*rows)?,index(2,*rows)?,index(3,*cols)?,index(4,*cols)?)
+                };
+                if r0>r1 || c0>c1 {return Err("reversed matrix bounds".into());}
+                let mut out=Vec::new();
+                for r in r0..=r1 {for c in c0..=c1 {out.push(data[r*cols+c].clone());}}
+                return Value::cells(r1-r0+1,c1-c0+1,out);
+            }
+            _=>{}
+        }
     }
     if vals.iter().any(|v| matches!(v, Value::Str(_) | Value::StrMat { .. })) {
         return Err(format!("{name} expects numeric arguments"));
@@ -5647,6 +5690,20 @@ mod tests {
     }
 
     #[test]
+    fn p5a_function_arguments_and_dispatch() {
+        assert_eq!(run(&["entropy(x) := x^2", "apply(f,x) := f(x)", "apply(entropy,3)"]).scalar().unwrap(),9.);
+        assert_eq!(run(&["Residuals(x) := x-1", "apply(f,x) := f(x)", "apply(Residuals,3)"]).scalar().unwrap(),2.);
+        assert_eq!(run(&["sum(f,x) := f(x)", "entropy(x) := x^2", "sum(entropy,3)"]).scalar().unwrap(),9.);
+    }
+    #[test]
+    fn p5a_index_write_hot_path() {
+        let t=std::time::Instant::now();
+        let v=run(&["prog(for(k,0..65535,prog(W[k,0] <- k; W[k,1] <- k+1; W[k,2] <- k+2)); W)"]);
+        assert!(matches!(v,Value::Mat(m) if m.rows==65536 && m.get(65535,2)==65537.));
+        assert!(t.elapsed().as_secs_f64()<5., "indexed writes took {:?}",t.elapsed());
+    }
+
+    #[test]
     fn program_destructuring() {
         for lhs in ["[a; b]", "[a, b]"] {
             assert_close(run(&[&format!("prog({lhs} <- [1; 2]; a + b)")]).scalar().unwrap(), 3.0);
@@ -6797,4 +6854,32 @@ mod p4_tests {
  for (src,want) in [("rows([\"a\";\"b\"])",2.),("cols([\"a\";\"b\"])",1.),("length([\"a\";\"b\"])",2.)] { assert_eq!(eval(&parse_expr(src).unwrap(),&env).unwrap().scalar().unwrap(),want); }
  assert_eq!(eval(&parse_expr("((1+2+3)/3,(4+5+6)/3)").unwrap(),&env).unwrap().to_vec(),vec![2.,5.]);
  }
+}
+
+#[cfg(test)]
+mod p5a_tests {
+    use super::*;
+    fn expr(s:&str, env:&Env)->Value {eval(&parse_expr(s).unwrap(),env).unwrap()}
+    #[test]
+    fn mixed_and_numeric_extraction() {
+        let mut env=Env::standard();
+        env.vars.insert("Data".into(),Binding::Val(expr(r#"["time", "degrees"; 1, 96.5; 2, 97]"#,&env)));
+        assert!(matches!(expr("Data[0,1]",&env),Value::Str(s) if s=="degrees"));
+        for (s,want) in [("rows(Data)",3.),("cols(Data)",2.),("length(Data)",6.),("last(Data)",5.)] {assert_eq!(expr(s,&env).scalar().unwrap(),want);}
+        for s in ["submatrix(Data,1,2,0,1)","row(Data,1)","col(submatrix(Data,1,2,0,1),1)"] {assert!(matches!(expr(s,&env),Value::Mat(_)));}
+        assert!(matches!(expr("row(Data,0)",&env),Value::StrMat{..}));
+        let v=expr("[1;2]",&env);
+        assign_index("spots", &[Expr::Num(0.)], &parse_expr("augment([1;2],[3;4])").unwrap(), &mut env).unwrap();
+        assert!(matches!(expr("spots[0]",&env),Value::Mat(m) if m.rows==2 && m.cols==2));
+        assert!(matches!(expr("[spots[0]; [5;6]]",&env),Value::StrMat{..}));
+        env.vars.insert("v".into(),Binding::Val(v));
+    }
+    #[test]
+    fn defaults() {
+        let mut env=Env::standard();
+        assert_eq!(expr("FRAME",&env).scalar().unwrap(),0.);
+        assert_eq!(expr("mrad",&env).scalar().unwrap(),0.001);
+        env.vars.insert("FRAME".into(),Binding::Val(Value::num(8.)));
+        assert_eq!(expr("FRAME",&env).scalar().unwrap(),8.);
+    }
 }

@@ -330,7 +330,7 @@ fn value_expr(v: &Value) -> Expr {
         Value::Num(x, _) => Expr::Num(*x),
         Value::Complex(r, i, _) => scalar(*r, *i),
         Value::Str(s) => Expr::Str(s.clone()),
-        Value::StrMat {cols,data,..} => Expr::Matrix(data.chunks(*cols).map(|r|r.iter().map(|s|Expr::Str(s.clone())).collect()).collect()),
+        Value::StrMat {cols,data,..} => Expr::Matrix(data.chunks(*cols).map(|r|r.iter().map(value_expr).collect()).collect()),
         Value::Mat(m) => Expr::Matrix(
             (0..m.rows)
                 .map(|r| {
