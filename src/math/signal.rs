@@ -265,6 +265,12 @@ pub(super) fn call(name: &str, v: &[Value]) -> Option<R> {
         let k=scalar(&v[0])?;if k.fract()!=0. || !(0. ..=7.).contains(&k) {return err("window index must be 0..7");}
         DEFAULT_WINDOW.with(|w|w.set(k as u8));Ok(Value::num(k))
     })());}
+    if name == "phase" {
+        return Some((|| {
+            let [x] = v else { return err("phase expects one argument"); };
+            super::map_complex(x, NODIM, |z| Complex::new(z.arg(), 0.))
+        })());
+    }
     if name == "mag" {
         return Some((|| {
             let [x] = v else {
@@ -402,10 +408,11 @@ pub(super) fn call(name: &str, v: &[Value]) -> Option<R> {
                 Ok(array(r, c, z))
             }
             "recenter" => {
-                let mut x = vec(&v[0])?;
-                let shift = x.len() / 2;
-                x.rotate_right(shift);
-                Ok(out(x))
+                let m = mat(&v[0])?;
+                Ok(Value::Mat(Matrix::from_complex(m.rows, m.cols,
+                    (0..m.rows).flat_map(|r| (0..m.cols).map(move |c|
+                        m.at(((r + m.rows.div_ceil(2)) % m.rows) * m.cols
+                            + (c + m.cols.div_ceil(2)) % m.cols))), m.dims, false)))
             }
             "response" | "fftfilt" => {
                 let x = vec(&v[0])?;

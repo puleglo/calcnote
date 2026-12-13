@@ -2556,6 +2556,15 @@ fn with_var(env: &Env, name: &str, v: Value) -> Env {
 /// Calls that bind a variable: sums, products, integrals, derivatives, roots and `if`.
 fn special(name: &str, args: &[Expr], env: &Env) -> Option<Result<Value, String>> {
     let r = match name {
+        "funmap" => (|| {
+            if args.len()!=2 { return Err("funmap expects M,f".into()); }
+            let Value::Mat(m)=eval(&args[0],env)? else {return Err("funmap expects matrix".into());};
+            let name=unwrap_var_name(&args[1]).ok_or("funmap expects function name")?;
+            let f=env.get_func(name).ok_or("undefined mapping function")?;
+            if f.params.len()!=1 {return Err("funmap function must take one argument".into());}
+            let values=m.complex_values().map(|z| sample_user_function(name,&[Value::Complex(z.re,z.im,m.dims)],env)).collect::<Result<Vec<_>,_>>()?;
+            Value::cells(m.rows,m.cols,values)
+        })(),
         "funconv" => (|| {
             if args.len() != 2 { return Err("funconv expects M,f".into()); }
             let Value::Mat(m) = eval(&args[0],env)? else { return Err("funconv expects matrix".into()); };
@@ -3179,7 +3188,7 @@ fn call(name: &str, args: &[Expr], env: &Env) -> Result<Value, String> {
         }
     }
     // Shape queries must not copy the entire matrix in per-element expressions.
-    if matches!(name, "rows" | "cols" | "length") && args.len() == 1 && env.get_func(name).is_none() {
+    if matches!(name, "submatrix" | "rows" | "cols" | "length") && args.len() == 1 && env.get_func(name).is_none() {
         if let Some(Binding::Val(Value::Mat(m))) = unwrap_var_name(&args[0]).and_then(|n| env.get_var(n)) {
             return Ok(Value::num(match name { "rows" => m.rows, "cols" => m.cols, _ => m.len() } as f64));
         }
@@ -3323,6 +3332,20 @@ fn call(name: &str, args: &[Expr], env: &Env) -> Result<Value, String> {
         _ => {}
     }
 
+    if name=="match" && vals.len()==2 {
+        if let (Value::Str(needle), Value::StrMat{rows,cols,data})=(&vals[0],&vals[1]) {
+            let mut found=Vec::new();
+            for (i,v) in data.iter().enumerate() {
+                if matches!(v,Value::Str(x) if x==needle) {
+                    if *rows==1 || *cols==1 { found.push(i as f64+env.origin()); }
+                    else {found.extend([ (i/cols) as f64+env.origin(), (i%cols) as f64+env.origin() ]);}
+                }
+            }
+            if found.is_empty() {return Err("no match found".into());}
+            let width=if *rows==1 || *cols==1 {1} else {2};
+            return Ok(Value::Mat(Matrix::real(found.len()/width,width,found,NODIM)));
+        }
+    }
     if let Some(Value::StrMat {rows,cols,data}) = vals.first() {
         match name {
             "rows" | "cols" | "length" | "last" if vals.len()==1 => return Ok(Value::num(match name { "rows"=>*rows as f64, "cols"=>*cols as f64, "last"=>data.len() as f64-1.0+env.origin(), _=>data.len() as f64 })),
@@ -3337,10 +3360,9 @@ fn call(name: &str, args: &[Expr], env: &Env) -> Result<Value, String> {
                     "col" => {let c=index(1,*cols)?;(0,rows-1,c,c)},
                     _ => (index(1,*rows)?,index(2,*rows)?,index(3,*cols)?,index(4,*cols)?)
                 };
-                if r0>r1 || c0>c1 {return Err("reversed matrix bounds".into());}
                 let mut out=Vec::new();
-                for r in r0..=r1 {for c in c0..=c1 {out.push(data[r*cols+c].clone());}}
-                return Value::cells(r1-r0+1,c1-c0+1,out);
+                for i in 0..=r0.abs_diff(r1) {let r=if r0<=r1 {r0+i} else {r0-i}; for j in 0..=c0.abs_diff(c1) {let c=if c0<=c1 {c0+j} else {c0-j}; out.push(data[r*cols+c].clone());}}
+                return Value::cells(r0.abs_diff(r1)+1,c0.abs_diff(c1)+1,out);
             }
             _=>{}
         }
@@ -3349,7 +3371,7 @@ fn call(name: &str, args: &[Expr], env: &Env) -> Result<Value, String> {
         return Err(format!("{name} expects numeric arguments"));
     }
     if vals.iter().any(Value::is_complex) && !matches!(
-        name, "rows" | "cols" | "length" | "last" | "transpose" | "det" | "inv" | "norm" | "norme" | "tr" | "SIUnitsOf" | "lsolve" | "eigenvals" | "eigenvecs" | "lu" | "qr" | "cholesky" | "svd" | "svds" | "geninv" | "cond2" | "norm2" | "diag"
+        name, "submatrix" | "rows" | "cols" | "length" | "last" | "transpose" | "det" | "inv" | "norm" | "norme" | "tr" | "SIUnitsOf" | "lsolve" | "eigenvals" | "eigenvecs" | "lu" | "qr" | "cholesky" | "svd" | "svds" | "geninv" | "cond2" | "norm2" | "diag"
     ) {
         return Err(format!("{name} requires real numeric arguments"));
     }
@@ -3783,18 +3805,14 @@ fn call(name: &str, args: &[Expr], env: &Env) -> Result<Value, String> {
             let jr = vals[2].plain_scalar("jr")?.round() as i64 - orig;
             let ic = vals[3].plain_scalar("ic")?.round() as i64 - orig;
             let jc = vals[4].plain_scalar("jc")?.round() as i64 - orig;
-            if ir < 0 || ic < 0 || ir > jr || ic > jc || (jr as usize) >= m.rows || (jc as usize) >= m.cols {
+            if ir.min(jr) < 0 || ic.min(jc) < 0 || (ir.max(jr) as usize) >= m.rows || (ic.max(jc) as usize) >= m.cols {
                 return Err(format!("submatrix indices out of range (ORIGIN={orig})"));
             }
-            let rows = (jr - ir + 1) as usize;
-            let cols = (jc - ic + 1) as usize;
-            let mut data = Vec::with_capacity(rows * cols);
-            for r in ir as usize..=jr as usize {
-                for c in ic as usize..=jc as usize {
-                    data.push(m.get(r, c));
-                }
-            }
-            Ok(Value::Mat(Matrix::real_with_range(rows, cols, data, m.dims, false)))
+            let rows = ir.abs_diff(jr) as usize + 1;
+            let cols = ic.abs_diff(jc) as usize + 1;
+            let values=(0..rows).flat_map(|i| {let r=ir+(i as i64)*(jr-ir).signum(); let m=&m;
+                (0..cols).map(move |j| {let c=ic+(j as i64)*(jc-ic).signum(); m.at(r as usize*m.cols+c as usize)})});
+            Ok(Value::Mat(Matrix::from_complex(rows,cols,values,m.dims,false)))
         }
         "augment" => {
             if vals.is_empty() {
@@ -6731,6 +6749,22 @@ mod tests {
             run(&["prog(x <- -5; if(x > 0, 1, 2) + 10) ="]).scalar().unwrap(),
             12.0
         );
+    }
+
+    #[test]
+    fn p6a_arrays_and_function_mapping() {
+        assert_eq!(run(&["submatrix([1,2;3,4],1,0,1,0)"]).to_vec(),vec![4.,3.,2.,1.]);
+        assert_eq!(run(&["match(\"degrees\",[\"x\",\"degrees\";1,2])"]).to_vec(),vec![0.,1.]);
+        assert_eq!(run(&["match(\"a\",[\"a\";\"b\";\"a\"])"]).to_vec(),vec![0.,2.]);
+        assert_eq!(run(&["f(x) := x^2", "funmap([1,2;3,4],f)"]).to_vec(),vec![1.,4.,9.,16.]);
+        assert_eq!(run(&["recenter([1,2;3,4])"]).to_vec(),vec![4.,3.,2.,1.]);
+        let x=run(&["center([1i,2i;3i,4i])"]);
+        assert!(matches!(x,Value::Mat(m) if m.get_imag(0,0)==4.));
+        assert_eq!(run(&["scale([3i,4i],0,10)"]).to_vec(),vec![0.,10.]);
+        assert!((run(&["phase(1i)"]).scalar().unwrap()-std::f64::consts::FRAC_PI_2).abs()<1e-12);
+        assert_eq!(run(&["phase([1,-1;1i,-1i])"]).to_vec(),vec![0.,std::f64::consts::PI,std::f64::consts::FRAC_PI_2,-std::f64::consts::FRAC_PI_2]);
+        assert_eq!(run(&["gray_to_rgb([0,1],[10,20;30,40;50,60])"]).to_vec(),vec![10.,20.,30.,40.,50.,60.]);
+        assert_eq!(run(&["gray_to_rgb([5],[0,0,10,20;10,100,110,120])"]).to_vec(),vec![50.,60.,70.]);
     }
 
     #[test]

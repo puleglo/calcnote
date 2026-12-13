@@ -213,6 +213,12 @@ fn run(name: &str, args: &[Value]) -> R {
     if args.len() != expected {
         return Err(format!("{name} takes {expected} arguments"));
     }
+    // Complex images are displayed by scaling their magnitudes.
+    if name == "scale" && matches!(&args[0], Value::Mat(m) if m.is_complex()) {
+        let Value::Mat(m)=&args[0] else {unreachable!()};
+        let magnitude=Value::Mat(Matrix::real(m.rows,m.cols,m.complex_values().map(|z|z.abs()).collect(),m.dims));
+        return run(name,&[magnitude,args[1].clone(),args[2].clone()]);
+    }
     if name == "center" {
         if let Value::Mat(m) = &args[0] {
             let values = (0..m.rows).flat_map(|i| {
@@ -553,14 +559,24 @@ fn run(name: &str, args: &[Value]) -> R {
         }
         "gray_to_rgb" => {
             let pal = b(1)?;
-            if pal.ncols() != 3 {
-                return Err("palette must have three columns".into());
+            if pal.ncols()==4 {
+                if (1..pal.nrows()).any(|i| pal[(i,0)]<=pal[(i-1,0)]) {
+                    return Err("colormap gray levels must increase".into());
+                }
+                return Ok(out(make(r,3*c,|i,j| {
+                    let x=a[(i,j%c)];
+                    let hi=(0..pal.nrows()).find(|&k| pal[(k,0)]>=x).unwrap_or(pal.nrows()-1);
+                    if hi==0 || x>=pal[(hi,0)] {return pal[(hi,j/c+1)];}
+                    let lo=hi-1; let t=(x-pal[(lo,0)])/(pal[(hi,0)]-pal[(lo,0)]);
+                    pal[(lo,j/c+1)]*(1.-t)+pal[(hi,j/c+1)]*t
+                })));
             }
-            Ok(out(make(r, 3 * c, |i, j| {
-                pal[(
-                    (a[(i, j % c)].round().max(0.) as usize).min(pal.nrows() - 1),
-                    j / c,
-                )]
+            let transposed=pal.ncols()!=3 && pal.nrows()==3;
+            if pal.ncols()!=3 && !transposed { return Err("palette must be N x 3, 3 x N, or N x 4".into()); }
+            let n=if transposed {pal.ncols()} else {pal.nrows()};
+            Ok(out(make(r,3*c,|i,j| {
+                let k=(a[(i,j%c)].round().max(0.) as usize).min(n-1);
+                if transposed {pal[(j/c,k)]} else {pal[(k,j/c)]}
             })))
         }
         "rgb_to_gray" | "rgb_to_hsv" | "hsv_to_rgb" | "rgb_to_hls" | "hls_to_rgb" => {

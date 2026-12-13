@@ -869,15 +869,15 @@ pub fn import_xmcd_with_base(xml: &str, base: &std::path::Path) -> Result<Sheet,
             "math" => {
                 // Ellipses in <real> are explanatory formulas, not numeric input.
                 fn has_ellipsis(e: &XmlElem) -> bool {
-                    (e.name=="real" && matches!(e.text_content().trim(), "..." | "?")) || e.elems().any(has_ellipsis)
+                    (matches!(e.name.as_str(), "real" | "id") && matches!(e.text_content().trim(), "..." | "?")) || e.elems().any(has_ellipsis)
                 }
-                if has_ellipsis(c) { continue; }
+                let display_only = has_ellipsis(c);
                 let text = math_region_to_text(c);
                 if !text.is_empty() {
-                    let disable_calc = c
+                    let disable_calc = if display_only { Some(true) } else { c
                         .attr("disable-calc")
                         .map(|v| v.trim().eq_ignore_ascii_case("true"))
-                        .filter(|&b| b);
+                        .filter(|&b| b) };
                     let reg_decimals = c
                         .find_descendant("resultFormat")
                         .and_then(|rf| rf.attr("precision"))
@@ -3101,6 +3101,16 @@ pub(crate) fn xml_escape(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn explanatory_ellipsis_is_display_only() {
+        for tag in ["id", "real"] {
+            let xml=format!(r#"<worksheet xmlns="http://schemas.mathsoft.com/worksheet30" xmlns:ml="http://schemas.mathsoft.com/math30"><regions><region region-id="1" left="0" top="0" width="100" height="20"><math disable-calc="false"><ml:apply><ml:plus/><ml:real>1</ml:real><ml:{tag}>...</ml:{tag}></ml:apply></math></region></regions></worksheet>"#);
+            let sheet=import_xmcd(&xml).unwrap();
+            assert_eq!(sheet.regions.len(),1);
+            assert_eq!(sheet.regions[0].disable_calc,Some(true));
+        }
+    }
+
+    #[test]
     fn fitting_and_optimization_operator_tags() {
         for (tag, name) in [("genfit", "genfit"), ("Maximize", "Maximize"), ("Minimize", "Minimize"), ("Polyroots", "polyroots"), ("maximize", "Maximize"), ("minimize", "Minimize")] {
             let xml = format!("<ml:apply><ml:{tag} method=\"test\"/><ml:sequence><ml:id>x</ml:id><ml:id>y</ml:id></ml:sequence></ml:apply>");
@@ -3760,10 +3770,10 @@ mod tests {
 #[cfg(test)]
 mod p4_import_tests {
  use super::*;
- #[test] fn skips_explanatory_ellipsis() {
+ #[test] fn retains_explanatory_ellipsis_without_calculation() {
  let xml=r#"<worksheet xmlns:ml="http://schemas.mathsoft.com/math30"><regions><region><math><ml:apply><ml:plus/><ml:real>1</ml:real><ml:real>...</ml:real></ml:apply></math></region><region><math><ml:define><ml:id>x</ml:id><ml:real>2</ml:real></ml:define></math></region></regions></worksheet>"#;
  let sheet=import_xmcd(xml).unwrap();
- assert!(!sheet.to_text().contains("..."));
+ assert_eq!(sheet.regions[0].disable_calc, Some(true));
  assert!(sheet.to_text().contains("x := 2"));
  }
 }
