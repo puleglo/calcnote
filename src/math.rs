@@ -284,6 +284,7 @@ mod doe;
 mod wavelets;
 mod finance;
 mod fourier;
+mod signal;
 mod ode;
 mod special_fn;
 mod stats;
@@ -3116,6 +3117,7 @@ fn call(name: &str, args: &[Expr], env: &Env) -> Result<Value, String> {
     }
     let vals: Vec<Value> = args.iter().map(|a| eval(a, env)).collect::<Result<_, _>>()?;
     if let Some(result) = fourier::call(name, &vals)
+        .or_else(|| signal::call(name, &vals))
         .or_else(|| special_fn::call(name, &vals))
         .or_else(|| stats::call(name, &vals))
         .or_else(|| finance::call(name, &vals))

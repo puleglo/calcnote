@@ -28,6 +28,53 @@ macro_rules! catalog {
 }
 
 catalog! {
+    "Signal Processing" => {
+        "hanning", "n", "n", "Hanning window.", "hanning(n)";
+        "hamming", "n", "n", "Hamming window.", "hamming(n)";
+        "blackman", "n", "n", "Blackman window.", "blackman(n)";
+        "bartlett", "n", "n", "Bartlett window.", "bartlett(n)";
+        "nuttall", "n", "n", "Nuttall window.", "nuttall(n)";
+        "triangular", "n", "n", "Triangular window.", "triangular(n)";
+        "taprect", "n", "n", "Taprect window.", "taprect(n)";
+        "butter", "n", "n", "Butter filter design; frequencies are cycles per sample.", "butter(n)";
+        "whiten", "n", "n", "Uniform white noise in [-1, 1].", "whiten(n)";
+        "gaussn", "n", "n", "Standard normal white noise.", "gaussn(n)";
+        "costaper", "n, a", "n, a", "Costaper window.", "costaper(n, a)";
+        "kaiser", "n, a", "n, a", "Kaiser window.", "kaiser(n, a)";
+        "gaussian", "n, a", "n, a", "Gaussian window.", "gaussian(n, a)";
+        "lowpass", "f, n [, w]", "f, n", "Lowpass filter design; frequencies are cycles per sample.", "lowpass(f, n)";
+        "highpass", "f, n [, w]", "f, n", "Highpass filter design; frequencies are cycles per sample.", "highpass(f, n)";
+        "bandpass", "f1, f2, n [, w]", "f1, f2, n", "Bandpass filter design; frequencies are cycles per sample.", "bandpass(f1, f2, n)";
+        "bandstop", "f1, f2, n [, w]", "f1, f2, n", "Bandstop filter design; frequencies are cycles per sample.", "bandstop(f1, f2, n)";
+        "response", "x, h, n", "x, h, n", "Zero-state FIR or cascaded IIR response of length n.", "response(x, h, n)";
+        "gain", "C, f", "C, f", "Complex filter gain at frequencies in cycles per sample.", "gain(C, f)";
+        "fftfilt", "x, h [, n]", "x, h", "Filter a signal with an FIR impulse response.", "fftfilt(x, h)";
+        "movavg", "x, n", "x, n", "Causal moving average over n samples.", "movavg(x, n)";
+        "quantize", "x, n", "x, n", "Quantize a real array to n equally spaced levels between its extrema.", "quantize(x, n)";
+        "interpolate", "x, n", "x, n", "Upsample by n with a windowed sinc interpolation filter.", "interpolate(x, n)";
+        "burg", "x, n", "x, n", "Burg autoregressive coefficients, including the leading one.", "burg(x, n)";
+        "recenter", "x", "x", "Rotate zero lag to the center of a vector.", "recenter(x)";
+        "dht", "x", "x", "Discrete Hartley transform.", "dht(x)";
+        "idht", "x", "x", "Inverse discrete Hartley transform.", "idht(x)";
+        "ccepstrum", "x", "x", "Inverse FFT of the unwrapped complex logarithm of the spectrum.", "ccepstrum(x)";
+        "cheby1", "n, r", "n, r", "Cheby1 filter design; frequencies are cycles per sample.", "cheby1(n, r)";
+        "cheby2", "n, s, a", "n, s, a", "Cheby2 filter design; frequencies are cycles per sample.", "cheby2(n, s, a)";
+        "bessel", "n [, s]", "n", "Bessel filter design; frequencies are cycles per sample.", "bessel(n)";
+        "iirlow", "C, f", "C, f", "Iirlow filter design; frequencies are cycles per sample.", "iirlow(C, f)";
+        "iirhigh", "C, f", "C, f", "Iirhigh filter design; frequencies are cycles per sample.", "iirhigh(C, f)";
+        "iirpass", "C, f1, f2", "C, f1, f2", "Iirpass filter design; frequencies are cycles per sample.", "iirpass(C, f1, f2)";
+        "iirstop", "C, f1, f2", "C, f1, f2", "Iirstop filter design; frequencies are cycles per sample.", "iirstop(C, f1, f2)";
+        "convol", "x, y", "x, y", "Convol filter design; frequencies are cycles per sample.", "convol(x, y)";
+        "lcorr", "x, y", "x, y", "Normalized covariance at nonnegative lags for equal real vectors.", "lcorr(x, y)";
+        "correl", "x, y", "x, y", "Linear correlation with zero lag first.", "correl(x, y)";
+        "covar", "x, y", "x, y", "Linear correlation after subtracting the input means.", "covar(x, y)";
+        "twodconvol", "A, B", "A, B", "Twodconvol filter design; frequencies are cycles per sample.", "twodconvol(A, B)";
+        "correl2d", "A, B", "A, B", "Correl2d filter design; frequencies are cycles per sample.", "correl2d(A, B)";
+        "walsh", "n, k", "n, k", "Walsh basis vector of length 2^n, for order n from 0 to 12.", "walsh(n, k)";
+        "stft", "v [, n, s, w]", "v", "Short-time Fourier transform; columns are frames. Defaults: n=64, s=n/2.", "stft(v)";
+        "pspectrum", "x, n, r [, w]", "x, n, r", "Averaged periodogram from n subdivisions with overlap fraction r.", "pspectrum(x, n, r)";
+        "multirate", "x, n, m [, f]", "x, n, m", "Resample by interpolation factor n and decimation factor m.", "multirate(x, n, m)";
+    }
     "Trigonometry" => {
         "sin", "x", "‸", "Синус угла x в радианах.", "sin(π/6)";
         "cos", "x", "‸", "Косинус угла x в радианах.", "cos(π/3)";
