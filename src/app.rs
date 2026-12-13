@@ -858,7 +858,7 @@ impl App {
             let res = if ext.eq_ignore_ascii_case("sm") {
                 crate::smath::import_sm(&xml)
             } else {
-                crate::xmcd::import_xmcd(&xml)
+                crate::xmcd::import_xmcd_with_base(&xml, path.parent().unwrap_or_else(|| Path::new(".")))
             };
             match res {
                 Ok(s) => s,

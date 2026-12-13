@@ -242,7 +242,7 @@ pub fn load(path: &Path) -> Result<Sheet, String> {
     }
     let s = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
     if ext.eq_ignore_ascii_case("xmcd") {
-        return crate::xmcd::import_xmcd(&s);
+        return crate::xmcd::import_xmcd_with_base(&s, path.parent().unwrap_or_else(|| Path::new(".")));
     }
     if ext.eq_ignore_ascii_case("sm") {
         return crate::smath::import_sm(&s);

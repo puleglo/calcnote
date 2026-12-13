@@ -35,6 +35,7 @@ rand_distr = "0.4"
 puruspe = "0.4"
 csv = "1"
 calamine = { version = "0.40", default-features = false }
+cfb = "0.17"
 
 # MIT OR Apache-2.0
 rayon = "1"

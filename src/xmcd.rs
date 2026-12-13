@@ -689,8 +689,125 @@ struct RawRegion {
     disable_calc: Option<bool>,
 }
 
+// Serialized Mathcad matrix GUID in Contents (shared by input tables and imports).
+const TABLE_GUID: &[u8] = &[
+    0, 0x54, 0x8c, 0xc9, 0x31, 0x63, 0xd0, 0x11,
+    0xa6, 0x8d, 0, 0xa0, 0x24, 0xcf, 5, 0xd1,
+];
+
+fn ole_u32(bytes: &[u8], offset: usize) -> Option<usize> {
+    Some(u32::from_le_bytes(bytes.get(offset..offset.checked_add(4)?)?.try_into().ok()?) as usize)
+}
+
+// MFC CString: a short byte length, or the Unicode sentinel followed by a length.
+fn ole_string(bytes: &[u8], pos: &mut usize) -> Option<String> {
+    let wide = bytes.get(*pos..pos.checked_add(3)?) == Some(&[0xff, 0xfe, 0xff]);
+    if wide { *pos += 3; }
+    let first = *bytes.get(*pos)?;
+    *pos += 1;
+    let len = if first == 255 {
+        let n = u16::from_le_bytes(bytes.get(*pos..pos.checked_add(2)?)?.try_into().ok()?);
+        *pos += 2;
+        if n == 65535 { let n = ole_u32(bytes, *pos)?; *pos += 4; n } else { n as usize }
+    } else { first as usize };
+    let end = pos.checked_add(len.checked_mul(if wide { 2 } else { 1 })?)?;
+    let data = bytes.get(*pos..end)?;
+    *pos = end;
+    if wide {
+        String::from_utf16(&data.chunks_exact(2).map(|v| u16::from_le_bytes([v[0], v[1]])).collect::<Vec<_>>()).ok()
+    } else { Some(data.iter().map(|&b| char::from(b)).collect()) }
+}
+
+fn table_literal(cells: &[String], rows: usize, cols: usize) -> String {
+    format!("[{}]", (0..rows).map(|r|
+        (0..cols).map(|c| cells[c * rows + r].as_str()).collect::<Vec<_>>().join(", ")
+    ).collect::<Vec<_>>().join("; "))
+}
+
+fn decode_input_table(bytes: &[u8]) -> Option<String> {
+    let start = bytes.windows(TABLE_GUID.len()).position(|v| v == TABLE_GUID)?;
+    let b = bytes.get(start + TABLE_GUID.len()..)?;
+    if (ole_u32(b, 0)?, ole_u32(b, 4)?, ole_u32(b, 8)?) != (1, 1, 8) { return None; }
+    let ty = ole_u32(b, 12)?;
+    let cols = ole_u32(b, 24)?.checked_add(1)?;
+    let rows = ole_u32(b, 28)?.checked_add(1)?;
+    let count = rows.checked_mul(cols)?;
+    if count > 1_000_000 || count != ole_u32(b, 32)? { return None; }
+    let end = 36usize.checked_add(count.checked_mul(8)?)?;
+    let data = b.get(36..end)?;
+    let mut cells = Vec::with_capacity(count);
+    match ty {
+        2 => for cell in data.chunks_exact(8) {
+            let value = f64::from_le_bytes(cell.try_into().ok()?);
+            if !value.is_finite() { return None; }
+            cells.push(value.to_string());
+        },
+        1 => {
+            // String arrays retain an eight-byte placeholder per cell, then CStrings.
+            let mut pos = end.checked_add(1)?;
+            for _ in 0..count {
+                cells.push(serde_json::to_string(&ole_string(b, &mut pos)?).ok()?);
+            }
+        }
+        _ => return None,
+    }
+    Some(table_literal(&cells, rows, cols))
+}
+
+fn decode_component_table(bytes: &[u8], base: &std::path::Path, file_read: bool) -> Option<String> {
+    use calamine::Reader;
+    use std::io::Cursor;
+    let offset = bytes.windows(8).position(|v| v == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1")?;
+    let slice = bytes.get(offset..)?;
+    let mut compound = cfb::CompoundFile::open(Cursor::new(slice)).ok()?;
+    if compound.exists("/Workbook") || compound.exists("/Book") {
+        let mut workbook = calamine::Xls::new(Cursor::new(slice)).ok()?;
+        let name = workbook.sheet_names().first()?.clone();
+        let range = workbook.worksheet_range(&name).ok()?;
+        let (rows, cols) = range.get_size();
+        if rows == 0 || cols == 0 || rows.checked_mul(cols)? > 1_000_000 { return None; }
+        let mut cells = Vec::with_capacity(rows * cols);
+        for c in 0..cols { for r in 0..rows {
+            use calamine::Data;
+            cells.push(match range.get((r, c))? {
+                Data::Float(v) if v.is_finite() => v.to_string(),
+                Data::Int(v) => v.to_string(),
+                Data::String(v) => serde_json::to_string(v).ok()?,
+                Data::Empty => "0".into(),
+                Data::Bool(v) => u8::from(*v).to_string(),
+                _ => return None,
+            });
+        }}
+        return Some(table_literal(&cells, rows, cols));
+    }
+    let mut contents = Vec::new();
+    compound.open_stream("/Contents").ok()?.take(16 * 1024 * 1024).read_to_end(&mut contents).ok()?;
+    if file_read {
+        let filename = if let Some(start) = contents.windows(TABLE_GUID.len()).position(|v| v == TABLE_GUID) {
+            let b = contents.get(start + 16..)?;
+            if ole_u32(b, 12)? == 2 { return decode_input_table(&contents); }
+            let mut pos = 36usize.checked_add(ole_u32(b, 32)?.checked_mul(8)?)?.checked_add(1)?;
+            ole_string(b, &mut pos)?
+        } else {
+            // Legacy File Read Contents: fixed configuration followed by a CString.
+            if contents.get(..4)? != [0, 0, 11, 0] { return None; }
+            ole_string(&contents, &mut 66)?
+        };
+        let path = base.join(filename.replace('\\', "/"));
+        if !path.is_file() { return None; }
+        let path = path.canonicalize().ok()?;
+        return Some(format!("READPRN({})", serde_json::to_string(&path.to_string_lossy()).ok()?));
+    }
+    decode_input_table(&contents)
+}
+
 /// Import a Mathcad 15 `.xmcd` XML string into a [`Sheet`].
 pub fn import_xmcd(xml: &str) -> Result<Sheet, String> {
+    import_xmcd_with_base(xml, std::path::Path::new("."))
+}
+
+/// Import with a worksheet directory for resolving File Read component paths.
+pub fn import_xmcd_with_base(xml: &str, base: &std::path::Path) -> Result<Sheet, String> {
     let root = parse_xml(xml)?;
     let ws = if root.name == "worksheet" {
         &root
@@ -879,7 +996,22 @@ pub fn import_xmcd(xml: &str) -> Result<Sheet, String> {
                 let clsid = c.attr("clsid-buddy").unwrap_or("").trim();
                 let is_3d_graph = clsid.eq_ignore_ascii_case("62e334b8-fdda-4b2b-9bb4-48def95f2af1")
                     || clsid.eq_ignore_ascii_case("013500e0-1122-11db-9380-000d56c6051a");
-                if is_3d_graph {
+                let table = c.child("outputs")
+                    .filter(|o| o.elems().count() == 1)
+                    .and_then(|o| o.elems().next())
+                    .filter(|o| o.name == "id")
+                    .and_then(|o| {
+                        let name = emit_expr(o).0;
+                        let bytes = resolve_binary_bytes(&binary_index, c.attr("item-idref")?)?;
+                        Some(format!("{name} := {}", decode_component_table(&bytes, base, ["577d93c8-ea65-4d05-b631-401168b146e4", "125988ef-69be-402d-b28c-6e05f87b4609"].iter().any(|id| clsid.eq_ignore_ascii_case(id)))?))
+                    });
+                if let Some(text) = table {
+                    raw.push(RawRegion {
+                        left, align_y, kind: Kind::Math, text, plot: None, image: None,
+                        width: None, decimals: None,
+                        disable_calc: c.attr("disable-calc").map(|v| v == "true"),
+                    });
+                } else if is_3d_graph {
                     let input_expr = c
                         .child("inputs")
                         .and_then(|inp| inp.elems().next())
@@ -3634,4 +3766,65 @@ mod p4_import_tests {
  assert!(!sheet.to_text().contains("..."));
  assert!(sheet.to_text().contains("x := 2"));
  }
+}
+
+
+#[cfg(test)]
+mod component_table_tests {
+    use super::*;
+    const BASE: &str = "tests/fixtures/xmcd";
+    #[test]
+    fn real_input_tables() {
+        for (bytes, rows, cols, first) in [
+            (include_bytes!("../tests/fixtures/xmcd/linfit.bin").as_slice(), 31, 2, "1, 4.181"),
+            (include_bytes!("../tests/fixtures/xmcd/association.bin").as_slice(), 14, 1, "0"),
+            (include_bytes!("../tests/fixtures/xmcd/PCA.bin").as_slice(), 100, 3, "3.616"),
+            (include_bytes!("../tests/fixtures/xmcd/refrindex.bin").as_slice(), 56, 2, "180"),
+        ] {
+            let text = decode_component_table(bytes, std::path::Path::new(BASE), false).unwrap();
+            let lines: Vec<_> = text.trim_matches(['[', ']']).split("; ").collect();
+            assert_eq!(lines.len(), rows);
+            assert!(lines.iter().all(|l| l.split(", ").count() == cols));
+            assert!(lines[0].starts_with(first), "{}", lines[0]);
+        }
+    }
+    #[test]
+    fn strings_and_region_integration() {
+        let mut bytes = TABLE_GUID.to_vec();
+        for n in [1u32, 1, 8, 1, 0, 0, 0, 1, 2] { bytes.extend(n.to_le_bytes()); }
+        bytes.extend([0; 17]); // two placeholders and a flag
+        bytes.extend(b"\x03abc\xff\xfe\xff\x01\xa9\x03");
+        assert_eq!(decode_input_table(&bytes).unwrap(), "[\"abc\"; \"\u{03a9}\"]");
+        for end in 0..bytes.len() { assert!(decode_input_table(&bytes[..end]).is_none()); }
+        let data = base64_encode(include_bytes!("../tests/fixtures/xmcd/linfit.bin"));
+        let xml = format!(r#"<worksheet><regions><region><component item-idref="1"><outputs><ml:id>data</ml:id></outputs></component></region></regions><binaryContent><item item-id="1">{data}</item></binaryContent></worksheet>"#);
+        let sheet = import_xmcd(&xml).unwrap();
+        assert_eq!(sheet.regions.len(), 1);
+        assert_eq!(sheet.regions[0].kind, Kind::Math);
+        assert!(sheet.regions[0].text.starts_with("data := [1, 4.181; 2, 4.665"));
+        let calculated = crate::model::calculate(&sheet);
+        assert!(calculated.results[&sheet.regions[0].id].error.is_none());
+    }
+    #[test]
+    fn malformed_components_fall_back() {
+        for bytes in [b"unknown".as_slice(), b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1", include_bytes!("../tests/fixtures/xmcd/linfit.bin").get(..250).unwrap()] {
+            assert!(decode_component_table(bytes, std::path::Path::new(BASE), false).is_none());
+        }
+        let xml = r#"<worksheet><regions><region><component item-idref="1"><outputs><ml:id>x</ml:id></outputs></component></region></regions><binaryContent><item item-id="1">AAAA</item></binaryContent></worksheet>"#;
+        assert!(import_xmcd(xml).unwrap().regions.is_empty());
+    }
+    #[test]
+    fn file_reads_require_existing_files() {
+        let base = std::env::temp_dir().join(format!("calcnote-ole-{}", std::process::id()));
+        std::fs::create_dir_all(&base).unwrap();
+        for bytes in [include_bytes!("../tests/fixtures/xmcd/dispersion.bin").as_slice(), include_bytes!("../tests/fixtures/xmcd/histogram.bin").as_slice()] {
+            assert!(decode_component_table(bytes, &base, true).is_none());
+        }
+        std::fs::write(base.join("ceramic.txt"), "1 2\n3 4").unwrap();
+        for bytes in [include_bytes!("../tests/fixtures/xmcd/dispersion.bin").as_slice(), include_bytes!("../tests/fixtures/xmcd/histogram.bin").as_slice()] {
+            assert!(decode_component_table(bytes, &base, true).unwrap().starts_with("READPRN("));
+        }
+        std::fs::remove_file(base.join("ceramic.txt")).unwrap();
+        std::fs::remove_dir(base).unwrap();
+    }
 }

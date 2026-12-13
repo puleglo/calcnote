@@ -453,6 +453,7 @@ name = "calcnote"
 version = "0.1.2"
 dependencies = [
  "calamine",
+ "cfb",
  "cobyla",
  "csv",
  "dashu",
