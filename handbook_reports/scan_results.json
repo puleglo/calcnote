@@ -3,25 +3,25 @@
   "binary": "C:\\Users\\andrei\\Documents\\Craft Anything\\mathcad-2\\calcnote-math-exp\\target\\release\\calcnote-mcp.exe",
   "overall": {
     "total_files": 261,
-    "clean_files": 113,
-    "error_files": 148,
+    "clean_files": 114,
+    "error_files": 146,
     "load_error_files": 0,
-    "timeout_files": 0,
+    "timeout_files": 1,
     "crash_files": 0,
-    "total_regions": 14169,
-    "total_errors": 1524
+    "total_regions": 14075,
+    "total_errors": 1340
   },
   "packs": {
     "datapack": {
       "total_files": 67,
-      "clean_files": 17,
-      "error_files": 50,
+      "clean_files": 18,
+      "error_files": 49,
       "load_error_files": 0,
       "timeout_files": 0,
       "crash_files": 0,
       "total_regions": 4628,
-      "total_errors": 852,
-      "total_calc_ms": 3485.84
+      "total_errors": 729,
+      "total_calc_ms": 3629.65
     },
     "improc": {
       "total_files": 99,
@@ -31,8 +31,8 @@
       "timeout_files": 0,
       "crash_files": 0,
       "total_regions": 4303,
-      "total_errors": 213,
-      "total_calc_ms": 28617.99
+      "total_errors": 209,
+      "total_calc_ms": 29088.01
     },
     "signal": {
       "total_files": 48,
@@ -43,63 +43,43 @@
       "crash_files": 0,
       "total_regions": 2672,
       "total_errors": 130,
-      "total_calc_ms": 2733.15
+      "total_calc_ms": 2722.06
     },
     "wavelets": {
       "total_files": 47,
       "clean_files": 22,
-      "error_files": 25,
+      "error_files": 24,
       "load_error_files": 0,
-      "timeout_files": 0,
+      "timeout_files": 1,
       "crash_files": 0,
-      "total_regions": 2566,
-      "total_errors": 329,
-      "total_calc_ms": 17061.3
+      "total_regions": 2472,
+      "total_errors": 272,
+      "total_calc_ms": 18805.23
     }
   },
   "top_errors": [
     {
-      "error": "vx is not defined",
-      "regions": 39,
+      "error": "c is not defined",
+      "regions": 32,
       "files": 5
     },
     {
       "error": "M is not defined",
-      "regions": 29,
-      "files": 14
-    },
-    {
-      "error": "data is not defined",
-      "regions": 29,
-      "files": 9
-    },
-    {
-      "error": "DATA is not defined",
-      "regions": 28,
-      "files": 3
-    },
-    {
-      "error": "y is not defined",
-      "regions": 25,
-      "files": 7
+      "regions": 27,
+      "files": 13
     },
     {
       "error": "basis is not defined",
-      "regions": 21,
+      "regions": 24,
       "files": 2
     },
     {
       "error": "expected a number, got a matrix",
-      "regions": 20,
-      "files": 13
+      "regions": 22,
+      "files": 15
     },
     {
-      "error": "i is not defined",
-      "regions": 20,
-      "files": 12
-    },
-    {
-      "error": "c is not defined",
+      "error": "y is not defined",
       "regions": 18,
       "files": 5
     },
@@ -109,28 +89,23 @@
       "files": 3
     },
     {
-      "error": "w is not defined",
-      "regions": 17,
-      "files": 4
-    },
-    {
       "error": "b is not defined",
       "regions": 17,
       "files": 7
     },
     {
-      "error": "column index out of range (ORIGIN=0)",
-      "regions": 17,
-      "files": 4
+      "error": "vx is not defined",
+      "regions": 16,
+      "files": 3
     },
     {
       "error": "only vectors and matrices can be indexed",
-      "regions": 16,
-      "files": 7
+      "regions": 15,
+      "files": 6
     },
     {
-      "error": "a is not defined",
-      "regions": 15,
+      "error": "entropy is a function; call it like entropy(x)",
+      "regions": 14,
       "files": 6
     },
     {
@@ -139,29 +114,19 @@
       "files": 1
     },
     {
-      "error": "entropy is a function; call it like entropy(x)",
-      "regions": 13,
-      "files": 6
-    },
-    {
-      "error": "expected integer in 0..=0",
-      "regions": 13,
-      "files": 4
-    },
-    {
-      "error": "t is not defined",
-      "regions": 12,
-      "files": 6
-    },
-    {
       "error": "Out is not defined",
       "regions": 12,
       "files": 1
     },
     {
-      "error": "X is not defined",
+      "error": "a is not defined",
       "regions": 11,
-      "files": 4
+      "files": 5
+    },
+    {
+      "error": "w is not defined",
+      "regions": 11,
+      "files": 3
     },
     {
       "error": "f is a function; call it like f(x)",
@@ -169,9 +134,24 @@
       "files": 7
     },
     {
+      "error": "expected integer in 0..=0",
+      "regions": 11,
+      "files": 4
+    },
+    {
       "error": "x is not defined",
       "regions": 10,
       "files": 5
+    },
+    {
+      "error": "expected a finite dimensionless real vector",
+      "regions": 10,
+      "files": 6
+    },
+    {
+      "error": "i is not defined",
+      "regions": 9,
+      "files": 6
     },
     {
       "error": "DataSet is not defined",
@@ -204,19 +184,9 @@
       "files": 2
     },
     {
-      "error": "v is not defined",
-      "regions": 9,
-      "files": 1
-    },
-    {
-      "error": "β is not defined",
+      "error": "t is not defined",
       "regions": 8,
       "files": 4
-    },
-    {
-      "error": "Data is not defined",
-      "regions": 8,
-      "files": 3
     },
     {
       "error": "c_fit is not defined",
@@ -249,14 +219,9 @@
       "files": 1
     },
     {
-      "error": "vy is not defined",
+      "error": "index is not defined",
       "regions": 7,
       "files": 3
-    },
-    {
-      "error": "A1 is not defined",
-      "regions": 7,
-      "files": 2
     },
     {
       "error": "Spline is not defined",
@@ -279,19 +244,19 @@
       "files": 1
     },
     {
-      "error": "j is not defined",
-      "regions": 6,
-      "files": 4
-    },
-    {
       "error": "r is not defined",
       "regions": 6,
       "files": 2
     },
     {
-      "error": "index is not defined",
+      "error": "data is not defined",
       "regions": 6,
       "files": 3
+    },
+    {
+      "error": "vy is not defined",
+      "regions": 6,
+      "files": 2
     },
     {
       "error": "unexpected character '.'",
@@ -357,6 +322,41 @@
       "error": "batch1 is not defined",
       "regions": 5,
       "files": 2
+    },
+    {
+      "error": "batch2 is not defined",
+      "regions": 5,
+      "files": 2
+    },
+    {
+      "error": "qqplot expects numeric arguments",
+      "regions": 5,
+      "files": 3
+    },
+    {
+      "error": "BatchData is not defined",
+      "regions": 5,
+      "files": 2
+    },
+    {
+      "error": "Elmts is not defined",
+      "regions": 5,
+      "files": 1
+    },
+    {
+      "error": "Res is not defined",
+      "regions": 5,
+      "files": 2
+    },
+    {
+      "error": "N0 is not defined",
+      "regions": 5,
+      "files": 1
+    },
+    {
+      "error": "A1 is not defined",
+      "regions": 5,
+      "files": 1
     }
   ],
   "top_missing_functions": [
@@ -411,6 +411,16 @@
       }
     },
     {
+      "name": "tfPlotFromWPT",
+      "regions": 4,
+      "files": 2,
+      "example": {
+        "file": "wavelets/Compress.xmcd",
+        "text": "QQ_dwt := tfPlotFromWPT(w, wavebs(J, 1), 1, 1)",
+        "error": "tfPlotFromWPT is not a known function"
+      }
+    },
+    {
       "name": "basis_display2d",
       "regions": 3,
       "files": 1,
@@ -448,16 +458,6 @@
         "file": "wavelets/Get_subb.xmcd",
         "text": "SBF := get_smooth2d(N, 2)",
         "error": "get_smooth2d is not a known function"
-      }
-    },
-    {
-      "name": "tfPlotFromWPT",
-      "regions": 3,
-      "files": 1,
-      "example": {
-        "file": "wavelets/Timefreq.xmcd",
-        "text": "QQ := tfPlotFromWPT(w, wavebs(J, 1), 1, 1)",
-        "error": "tfPlotFromWPT is not a known function"
       }
     },
     {
@@ -541,6 +541,16 @@
       }
     },
     {
+      "name": "waveshrink",
+      "regions": 2,
+      "files": 1,
+      "example": {
+        "file": "wavelets/Denoise.xmcd",
+        "text": "nmr' := waveshrink(nmr, daublet(4))",
+        "error": "waveshrink is not a known function"
+      }
+    },
+    {
       "name": "get_detail",
       "regions": 2,
       "files": 2,
@@ -548,6 +558,16 @@
         "file": "wavelets/Denoise.xmcd",
         "text": "ynh := waveshrink_hard(yn, filter)",
         "error": "get_detail is not a known function"
+      }
+    },
+    {
+      "name": "kendltau",
+      "regions": 1,
+      "files": 1,
+      "example": {
+        "file": "datapack/association.xmcd",
+        "text": "kendltau(Meds, Resp) =",
+        "error": "kendltau is not a known function"
       }
     },
     {
@@ -568,6 +588,26 @@
         "file": "datapack/cone.xmcd",
         "text": "Roundness := Interpolate4PtPlane(X, Y, Z, 0 * mm, π * φ - dp, 10 * μm, dp)",
         "error": "Interpolate4PtPlane is not a known function"
+      }
+    },
+    {
+      "name": "sinfit",
+      "regions": 1,
+      "files": 1,
+      "example": {
+        "file": "datapack/nonlin_common.xmcd",
+        "text": "β := sinfit(vx, vy, Guess)",
+        "error": "sinfit is not a known function"
+      }
+    },
+    {
+      "name": "logfit",
+      "regions": 1,
+      "files": 1,
+      "example": {
+        "file": "datapack/nonlin_common.xmcd",
+        "text": "β := logfit(vx, vy, Guess)",
+        "error": "logfit is not a known function"
       }
     },
     {
@@ -931,16 +971,6 @@
       }
     },
     {
-      "name": "waveshrink",
-      "regions": 1,
-      "files": 1,
-      "example": {
-        "file": "wavelets/Denoise.xmcd",
-        "text": "yn_soft := waveshrink(yn, filter)",
-        "error": "waveshrink is not a known function"
-      }
-    },
-    {
       "name": "idwti",
       "regions": 1,
       "files": 1,
@@ -1013,35 +1043,19 @@
   ],
   "top_missing_vars": [
     {
-      "name": "vx",
-      "regions": 39
+      "name": "c",
+      "regions": 32
     },
     {
       "name": "M",
-      "regions": 29
-    },
-    {
-      "name": "data",
-      "regions": 29
-    },
-    {
-      "name": "DATA",
-      "regions": 28
-    },
-    {
-      "name": "y",
-      "regions": 25
+      "regions": 27
     },
     {
       "name": "basis",
-      "regions": 21
+      "regions": 24
     },
     {
-      "name": "i",
-      "regions": 20
-    },
-    {
-      "name": "c",
+      "name": "y",
       "regions": 18
     },
     {
@@ -1049,36 +1063,36 @@
       "regions": 17
     },
     {
-      "name": "w",
-      "regions": 17
-    },
-    {
       "name": "b",
       "regions": 17
     },
     {
-      "name": "a",
-      "regions": 15
+      "name": "vx",
+      "regions": 16
     },
     {
       "name": "Nout",
       "regions": 13
     },
     {
-      "name": "t",
-      "regions": 12
-    },
-    {
       "name": "Out",
       "regions": 12
     },
     {
-      "name": "X",
+      "name": "a",
+      "regions": 11
+    },
+    {
+      "name": "w",
       "regions": 11
     },
     {
       "name": "x",
       "regions": 10
+    },
+    {
+      "name": "i",
+      "regions": 9
     },
     {
       "name": "DataSet",
@@ -1105,11 +1119,7 @@
       "regions": 9
     },
     {
-      "name": "v",
-      "regions": 9
-    },
-    {
-      "name": "Data",
+      "name": "t",
       "regions": 8
     },
     {
@@ -1129,11 +1139,7 @@
       "regions": 7
     },
     {
-      "name": "vy",
-      "regions": 7
-    },
-    {
-      "name": "A1",
+      "name": "index",
       "regions": 7
     },
     {
@@ -1153,15 +1159,15 @@
       "regions": 6
     },
     {
-      "name": "j",
-      "regions": 6
-    },
-    {
       "name": "r",
       "regions": 6
     },
     {
-      "name": "index",
+      "name": "data",
+      "regions": 6
+    },
+    {
+      "name": "vy",
       "regions": 6
     },
     {
@@ -1171,6 +1177,30 @@
     {
       "name": "Tc",
       "regions": 6
+    },
+    {
+      "name": "subData2",
+      "regions": 5
+    },
+    {
+      "name": "Signal",
+      "regions": 5
+    },
+    {
+      "name": "batch1",
+      "regions": 5
+    },
+    {
+      "name": "batch2",
+      "regions": 5
+    },
+    {
+      "name": "BatchData",
+      "regions": 5
+    },
+    {
+      "name": "Elmts",
+      "regions": 5
     }
   ]
 }
