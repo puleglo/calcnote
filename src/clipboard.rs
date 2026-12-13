@@ -150,7 +150,7 @@ fn smath_statement(out: &mut String, stmt: &Stmt) -> Option<()> {
             rpn(out, expr)?;
             (false, None)
         }
-        Stmt::SymEval { .. } => return None,
+        Stmt::MultiDefine { .. } | Stmt::SymEval { .. } => return None,
     };
     out.push_str("</input>");
     if let Some(unit) = unit {

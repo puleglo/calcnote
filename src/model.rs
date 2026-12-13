@@ -1085,6 +1085,36 @@ fn calculate_regions(
                         Ok(stmt) => {
                             let dec = r.decimals.unwrap_or(sheet.decimals);
                             match &stmt {
+                                Stmt::MultiDefine { names, expr, show, unit } => {
+                                    if let Some(result) = math::bind_odesolve_multi(names, expr, &mut env) {
+                                        match result {
+                                            Ok(signature) => calc.vars.push((signature, "function".into())),
+                                            Err(e) => res.error = Some(e),
+                                        }
+                                    } else {
+                                        let value = math::eval(expr, &env);
+                                        match value {
+                                            Ok(math::Value::Mat(m)) if (m.rows == 1 || m.cols == 1) && m.len() == names.len() => {
+                                                let v = math::Value::Mat(m.clone());
+                                                if *show {
+                                                    let parsed_unit = unit.as_deref().map(math::parse_expr).transpose();
+                                                    match parsed_unit.and_then(|u| math::display_value(&v, u.as_ref().map(|u| (u, &env)))) {
+                                                        Ok(s) => res.shown = Some(s), Err(e) => res.error = Some(e),
+                                                    }
+                                                }
+                                                for (i, name) in names.iter().enumerate() {
+                                                    let scalar = if m.is_complex() { math::Value::complex(m.get(i / m.cols, i % m.cols), m.get_imag(i / m.cols, i % m.cols), m.dims) } else { math::Value::Num(m.real_data()[i], m.dims) };
+                                                    calc.vars.push((name.clone(), value_text(&scalar, dec)));
+                                                    env.symbolic_defs.remove(name);
+                                                    env.vars.insert(name.clone(), Binding::Val(scalar));
+                                                }
+                                            }
+                                            Ok(_) => res.error = Some("destructuring requires a vector matching the number of names".into()),
+                                            Err(e) => res.error = Some(e),
+                                        }
+                                    }
+                                    if math::contains_solve_call(expr) { env.solve_constraints = None; }
+                                }
                                 Stmt::Define { name, expr, show, unit } => {
                                     env.symbolic_defs.remove(name);
                                     if let Some(result) = math::bind_odesolve(name, expr, &mut env) {

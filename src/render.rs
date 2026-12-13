@@ -453,6 +453,15 @@ fn stmt_box_with_assignment(stmt: &Stmt, shown: Option<&Shown>, decimals: usize,
     let assign = || row(vec![MB::Gap(5.0), op(assignment), MB::Gap(5.0)]);
     let equals = || row(vec![MB::Gap(5.0), op("="), MB::Gap(5.0)]);
     let mut v = match stmt {
+        Stmt::MultiDefine { names, expr, show, unit } => {
+            let target = Expr::Matrix(vec![names.iter().map(|n| Expr::Var(n.clone())).collect()]);
+            let mut parts = vec![expr_box(&target), assign(), expr_box(expr)];
+            if *show && shown.is_none() {
+                parts.push(equals());
+                if let Some(u) = unit.as_deref().and_then(|u| crate::math::parse_expr(u).ok()) { parts.push(expr_box(&u)); }
+            }
+            parts
+        }
         Stmt::Define { name, expr, show, unit } => {
             let mut row_v = vec![name_box(name, Tone::Var), assign(), expr_box(expr)];
             if *show && shown.is_none() {
@@ -506,7 +515,7 @@ fn stmt_box_with_assignment(stmt: &Stmt, shown: Option<&Shown>, decimals: usize,
         Stmt::SymEval { expr, modifiers } => return symbolic_box(expr, modifiers, None),
     };
     if let Some(s) = shown {
-        if matches!(stmt, Stmt::Define { .. } | Stmt::IndexDefine { .. }) {
+        if matches!(stmt, Stmt::MultiDefine { .. } | Stmt::Define { .. } | Stmt::IndexDefine { .. }) {
             v.push(MB::Gap(14.0));
             v.push(equals());
         }

@@ -2382,6 +2382,14 @@ fn emit_stmt(
 ) {
     let pad = "\t".repeat(indent);
     match stmt {
+        Stmt::MultiDefine { names, expr, show, .. } => {
+            let target = Expr::Matrix(vec![names.iter().map(|n| Expr::Var(n.clone())).collect()]);
+            let _ = writeln!(out, "{}<ml:define>", " ".repeat(indent));
+            emit_expr_xml(out, &target, indent + 2);
+            emit_expr_xml(out, expr, indent + 2);
+            let _ = writeln!(out, "{}</ml:define>", " ".repeat(indent));
+            let _ = show;
+        }
         Stmt::Define { name, expr, show, .. } => {
             let _ = writeln!(out, "{pad}<ml:define>");
             emit_id_xml(out, name, indent + 1);

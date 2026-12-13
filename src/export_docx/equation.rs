@@ -27,6 +27,11 @@ pub(super) fn write_equation(
     let mut m = Equation { out, size };
     let mut inline_table = false;
     match stmt {
+        Stmt::MultiDefine { names, expr, .. } => {
+            m.expr(&Expr::Matrix(vec![names.iter().map(|n| Expr::Var(n.clone())).collect()]), 0);
+            m.operator(" = ");
+            m.expr(expr, 0);
+        }
         Stmt::Define { name, expr, .. } => {
             m.name(name);
             m.operator(" = ");

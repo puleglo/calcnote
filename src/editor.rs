@@ -1619,6 +1619,11 @@ pub fn ast_from_stmt(s: &math::Stmt) -> EditStmt {
         }
     };
     match s {
+        math::Stmt::MultiDefine { names, expr, show, unit } => EditStmt::Define {
+            lhs: ast_from_expr(&math::Expr::Matrix(vec![names.iter().map(|n| math::Expr::Var(n.clone())).collect()])),
+            rhs: ast_from_expr(expr),
+            eval_unit: unit_node(*show, &unit.as_deref().and_then(|u| math::parse_expr(u).ok())),
+        },
         math::Stmt::Define { name, expr, show, unit } => EditStmt::Define {
             lhs: EditNode::Atom(name.clone()),
             rhs: ast_from_expr(expr),

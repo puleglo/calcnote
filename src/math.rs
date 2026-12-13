@@ -735,6 +735,7 @@ pub enum Expr {
 
 #[derive(Clone, Debug)]
 pub enum Stmt {
+    MultiDefine { names: Vec<String>, expr: Expr, show: bool, unit: Option<String> },
     /// `x := expr`, optionally followed by `=` or `= unit` to also show the value.
     Define { name: String, expr: Expr, show: bool, unit: Option<Expr> },
     /// `v[i] := expr` or `M[i, j] := expr`
@@ -1222,6 +1223,11 @@ pub fn parse_stmt(src: &str) -> Result<Stmt, String> {
             None => (rhs.to_vec(), false, None),
         };
         let expr = parse_all(expr_toks)?;
+        if matches!(lhs.first(), Some(Tok::Op("["))) {
+            let target = parse_all(lhs.to_vec())?;
+            let names = ode::unknown_names(&target)?;
+            return Ok(Stmt::MultiDefine { names, expr, show, unit: unit.map(|u| crate::symbolic::format_expr(&u)) });
+        }
         return match lhs {
             [Tok::Ident(n)] => Ok(Stmt::Define { name: n.clone(), expr, show, unit }),
             [Tok::Ident(n), Tok::Op("["), rest @ .., Tok::Op("]")] => {
@@ -2969,6 +2975,10 @@ fn solve_ode_rk4(args: &[Expr], env: &Env) -> Result<Value, String> {
     }
 
     Ok(Value::Mat(Matrix::real_with_range(npoints + 1, cols, data, NODIM, false)))
+}
+
+pub fn bind_odesolve_multi(names: &[String], expr: &Expr, env: &mut Env) -> Option<Result<String, String>> {
+    ode::bind_multi(names, expr, env)
 }
 
 pub fn bind_odesolve(name: &str, expr: &Expr, env: &mut Env) -> Option<Result<String, String>> {
@@ -5325,7 +5335,7 @@ mod tests {
                     env.funcs.insert(name.clone(), Arc::new(UserFunc::new_named(name, params, expr, &env)));
                 }
                 Stmt::Eval { expr, .. } | Stmt::Bare(expr) => last = Some(eval(&expr, &env).unwrap()),
-                Stmt::IndexDefine { .. } | Stmt::SymEval { .. } => {}
+                Stmt::MultiDefine { .. } | Stmt::IndexDefine { .. } | Stmt::SymEval { .. } => {}
             }
         }
         last.unwrap()

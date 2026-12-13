@@ -669,7 +669,151 @@ pub(super) fn bind(name: &str, expr: &Expr, env: &mut Env) -> Option<Result<Stri
         return None;
     };
     (matches!(function.as_str(), "Odesolve" | "odesolve") && env.get_func(function).is_none())
-        .then(|| solve_given(name, args, env))
+        .then(|| if args.first().is_some_and(|e| matches!(unparen(e), Expr::Matrix(_))) {
+            let names = unknown_names(&args[0])?;
+            solve_system(Some(name), &names, &args[1..], env)
+        } else { solve_given(name, args, env) })
+}
+
+pub(super) fn unknown_names(expr: &Expr) -> Result<Vec<String>, String> {
+    let Expr::Matrix(rows) = unparen(expr) else { return Err("expected a vector of unknown function names".into()); };
+    if rows.is_empty() || !(rows.len() == 1 || rows.iter().all(|r| r.len() == 1)) {
+        return Err("unknown functions must be a row or column vector".into());
+    }
+    let mut names = Vec::new();
+    for e in rows.iter().flatten() {
+        let Expr::Var(name) = e else { return Err("unknown functions must be names".into()); };
+        if names.contains(name) { return Err("duplicate unknown function".into()); }
+        names.push(name.clone());
+    }
+    if names.is_empty() { return Err("unknown function list is empty".into()); }
+    Ok(names)
+}
+
+pub(super) fn bind_multi(names: &[String], expr: &Expr, env: &mut Env) -> Option<Result<String, String>> {
+    let Expr::Call(function, args) = unparen(expr) else { return None; };
+    (matches!(function.as_str(), "Odesolve" | "odesolve") && env.get_func(function).is_none()).then(|| {
+        let listed = args.first().ok_or("Odesolve requires unknown functions")?;
+        if unknown_names(listed)? != names { return Err("Odesolve unknowns must match assignment names".into()); }
+        solve_system(None, names, &args[1..], env)
+    })
+}
+
+// Rewrite one unknown at a time, using unique state slots across the system.
+fn rewrite_component(expr: &mut Expr, name: &str, t: &str, env: &Env, i: usize, order: &mut usize) -> Result<(), String> {
+    rewrite(expr, name, t, env, order)?;
+    fn rename(e: &mut Expr, i: usize) {
+        match e {
+            Expr::Var(v) => { if let Some(j) = STATE.iter().position(|s| *s == v) { *v = format!("\0system_{i}_{j}"); } }
+            Expr::Neg(a) | Expr::Fact(a) | Expr::Paren(a) | Expr::Abs(a) => rename(a, i),
+            Expr::Bin(_,a,b) | Expr::ImplMul(a,b) | Expr::Pow(a,b) | Expr::Cmp(_,a,b) => { rename(a,i); rename(b,i); }
+            Expr::Call(_,args) => for a in args { rename(a,i); },
+            Expr::Index(a,args) => { rename(a,i); for a in args { rename(a,i); } }
+            Expr::Matrix(rows) => for a in rows.iter_mut().flatten() { rename(a,i); },
+            Expr::Range(a,b,c) => { rename(a,i); if let Some(b)=b { rename(b,i); } rename(c,i); }
+            _ => {}
+        }
+    }
+    rename(expr, i);
+    Ok(())
+}
+
+fn solve_system(binding: Option<&str>, names: &[String], args: &[Expr], env: &mut Env) -> Result<String, String> {
+    let [var, end, optional @ ..] = args else { return Err("Odesolve expects unknowns, t, b [, step]".into()); };
+    if optional.len() > 1 { return Err("too many Odesolve arguments".into()); }
+    if binding.is_some_and(|b| names.iter().any(|n| n == b)) { return Err("solution vector name must differ from component names".into()); }
+    let t = unwrap_var_name(var).ok_or("expected independent variable")?;
+    let constraints = env.solve_constraints.as_ref().ok_or("Odesolve requires a Given block")?;
+    let k = names.len();
+    let mut initials = vec![[None; 2]; k];
+    let mut equations = Vec::new();
+    let mut orders = vec![0; k];
+    let mut initial_time = None;
+    for constraint in constraints {
+        let Expr::Cmp("==", left, right) = unparen(constraint) else { return Err("Odesolve requires equations".into()); };
+        let boundary = names.iter().enumerate().find_map(|(i,name)| {
+            [(left,right),(right,left)].into_iter().find_map(|(l,r)| {
+                let (order, at) = equation_call(l,name,t,env)?;
+                (unwrap_var_name(at) != Some(t)).then_some((i,order,at,r))
+            })
+        });
+        if let Some((i,order,at,value)) = boundary {
+            let a = number(at,"initial time",env)?;
+            if initial_time.is_some_and(|v| v != a) { return Err("initial conditions must share the same time".into()); }
+            initial_time = Some(a);
+            let slot = initials[i].get_mut(order).ok_or("only function and first derivative initial conditions are supported")?;
+            if slot.is_some() { return Err("duplicate initial condition".into()); }
+            *slot = Some(number(value,"initial value",env)?);
+        } else {
+            let mut residual = Expr::Bin('-',left.clone(),right.clone());
+            for (i,name) in names.iter().enumerate() { rewrite_component(&mut residual,name,t,env,i,&mut orders[i])?; }
+            equations.push(residual);
+        }
+    }
+    if equations.len() != k || orders.iter().any(|o| !(1..=2).contains(o)) { return Err("expected one first- or second-order ODE per unknown".into()); }
+    let a = initial_time.ok_or("missing initial conditions")?;
+    let b = number(end,"endpoint",env)?;
+    let mut state = Vec::new();
+    let mut offsets = Vec::new();
+    for i in 0..k {
+        offsets.push(state.len());
+        state.push(initials[i][0].ok_or("missing function initial condition")?);
+        if orders[i] == 2 { state.push(initials[i][1].ok_or("missing derivative initial condition")?); }
+        else if initials[i][1].is_some() { return Err("extra derivative initial condition".into()); }
+    }
+    let n = if let [step] = optional {
+        let step = number(step,"output step",env)?.abs();
+        if step == 0.0 { return Err("output step must be nonzero".into()); }
+        ((b-a).abs()/step).ceil().max(1.0)
+    } else { 128.0 };
+    if n > 49_999.0 { return Err("Odesolve exceeds 50,000 output points".into()); }
+    let mut local = env.clone(); local.solve_constraints = None;
+    let mut derivative = |at: f64, current: &[f64]| -> ResultVector {
+        local.vars.insert(t.into(),Binding::Val(Value::num(at)));
+        for i in 0..k { for j in 0..orders[i] {
+            local.vars.insert(format!("\0system_{i}_{j}"),Binding::Val(Value::num(current[offsets[i]+j])));
+        } }
+        let mut residual = |highest: &[f64]| -> ResultVector {
+            for i in 0..k { local.vars.insert(format!("\0system_{i}_{}",orders[i]),Binding::Val(Value::num(highest[i]))); }
+            equations.iter().map(|e| number(e,"ODE residual",&local)).collect()
+        };
+        let mut highest = vec![0.0;k];
+        for _ in 0..24 {
+            let r = residual(&highest)?;
+            if r.iter().all(|v| v.abs() < 1e-12) {
+                let mut out = Vec::new();
+                for i in 0..k { if orders[i]==2 { out.push(current[offsets[i]+1]); } out.push(highest[i]); }
+                return Ok(out);
+            }
+            let jac = numerical_jacobian(&highest,&r,&mut residual)?;
+            let delta = solve_factored(&factor_system(&jac,k),&r).ok_or("singular ODE derivative system")?;
+            for (x,d) in highest.iter_mut().zip(delta) { *x -= d; }
+        }
+        Err("could not isolate ODE derivatives".into())
+    };
+    let mut tables = vec![Vec::new();k];
+    let slopes = derivative(a,&state)?;
+    for i in 0..k { tables[i].extend([a,state[offsets[i]],slopes[offsets[i]]]); }
+    if a != b {
+        let mut solver = Integrator::new(Method::Explicit,&mut derivative,None,a,b,env.tol())?;
+        let mut time = a;
+        for j in 1..=n as usize {
+            let target = if j == n as usize { b } else { a+(b-a)*j as f64/n };
+            solver.advance(&mut time,&mut state,target)?;
+            let slopes = (solver.f)(time,&state)?;
+            for i in 0..k { tables[i].extend([time,state[offsets[i]],slopes[offsets[i]]]); }
+        }
+    }
+    for (name,table) in names.iter().zip(tables) {
+        let mut closure = Env::default();
+        closure.vars.insert(TABLE.into(),Binding::Val(Value::Mat(Matrix::real(table.len()/3,3,table,NODIM))));
+        env.funcs.insert(name.clone(),Arc::new(UserFunc { params: vec![t.into()], body: Expr::Call(INTERPOLATE.into(),vec![Expr::Var(t.into())]), env: Arc::new(closure), self_name: None }));
+    }
+    if let Some(name) = binding {
+        let body = Expr::Matrix(names.iter().map(|n| vec![Expr::Call(n.clone(),vec![Expr::Var(t.into())])]).collect());
+        env.funcs.insert(name.into(),Arc::new(UserFunc { params: vec![t.into()], body, env: Arc::new(env.clone()), self_name: None }));
+    }
+    Ok(format!("{}({t})",binding.map(str::to_owned).unwrap_or_else(|| names.join(", "))))
 }
 
 fn unparen(mut expression: &Expr) -> &Expr {
@@ -989,6 +1133,17 @@ fn interpolate(args: &[Expr], env: &Env) -> Result<Value, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn coupled_system_bindings_and_orders() {
+        for binding in ["sol := Odesolve([x, y], t, 2)", "[x, y] := Odesolve([x, y], t, 2)", "[x; y] := Odesolve([x; y], t, 2)"] {
+            let mut lines = vec!["Given", "x'(t) == y(t)", "y'(t) == -x(t)", "x(0) == 1", "y(0) == 0", binding, "x(1.5707963267948966) =", "y(1.5707963267948966) ="];
+            if binding.starts_with("sol") { lines.push("sol(1.5707963267948966) ="); result(&worksheet(&lines), &[0., -1., 0., -1.]); }
+            else { result(&worksheet(&lines), &[0., -1.]); }
+        }
+        result(&worksheet(&["Given", "x''(t) == -2*x(t)+y(t)", "derivn(y(t), t, 2) == x(t)-2*y(t)", "x(0) == 1", "y(0) == 1", "x'(0) == 0", "y'(0) == 0", "sol := Odesolve([x; y], t, 2, 0.02)", "sol(1) ="]), &[1_f64.cos(),1_f64.cos()]);
+        result(&worksheet(&["[a; b] := [2; 3]", "a =", "b ="]), &[2.,3.]);
+    }
+
     #[test]
     fn newton_reuses_jacobian_and_propagates_ast_errors() {
         for radau in [false, true] {
