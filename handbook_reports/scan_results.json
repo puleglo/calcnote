@@ -3,25 +3,25 @@
   "binary": "C:\\Users\\andrei\\Documents\\Craft Anything\\mathcad-2\\calcnote-math-exp\\target\\release\\calcnote-mcp.exe",
   "overall": {
     "total_files": 261,
-    "clean_files": 112,
+    "clean_files": 113,
     "error_files": 148,
     "load_error_files": 0,
-    "timeout_files": 1,
+    "timeout_files": 0,
     "crash_files": 0,
-    "total_regions": 14113,
-    "total_errors": 1537
+    "total_regions": 14169,
+    "total_errors": 1524
   },
   "packs": {
     "datapack": {
       "total_files": 67,
-      "clean_files": 16,
-      "error_files": 51,
+      "clean_files": 17,
+      "error_files": 50,
       "load_error_files": 0,
       "timeout_files": 0,
       "crash_files": 0,
-      "total_regions": 4631,
-      "total_errors": 858,
-      "total_calc_ms": 1836.26
+      "total_regions": 4628,
+      "total_errors": 852,
+      "total_calc_ms": 3485.84
     },
     "improc": {
       "total_files": 99,
@@ -32,7 +32,7 @@
       "crash_files": 0,
       "total_regions": 4303,
       "total_errors": 213,
-      "total_calc_ms": 14035.34
+      "total_calc_ms": 28617.99
     },
     "signal": {
       "total_files": 48,
@@ -43,18 +43,18 @@
       "crash_files": 0,
       "total_regions": 2672,
       "total_errors": 130,
-      "total_calc_ms": 1317.26
+      "total_calc_ms": 2733.15
     },
     "wavelets": {
       "total_files": 47,
       "clean_files": 22,
-      "error_files": 24,
+      "error_files": 25,
       "load_error_files": 0,
-      "timeout_files": 1,
+      "timeout_files": 0,
       "crash_files": 0,
-      "total_regions": 2507,
-      "total_errors": 336,
-      "total_calc_ms": 11417.12
+      "total_regions": 2566,
+      "total_errors": 329,
+      "total_calc_ms": 17061.3
     }
   },
   "top_errors": [
@@ -97,11 +97,6 @@
       "error": "i is not defined",
       "regions": 20,
       "files": 12
-    },
-    {
-      "error": "expected ')'",
-      "regions": 18,
-      "files": 5
     },
     {
       "error": "c is not defined",
@@ -149,6 +144,11 @@
       "files": 6
     },
     {
+      "error": "expected integer in 0..=0",
+      "regions": 13,
+      "files": 4
+    },
+    {
       "error": "t is not defined",
       "regions": 12,
       "files": 6
@@ -179,11 +179,6 @@
       "files": 1
     },
     {
-      "error": "unexpected character '.'",
-      "regions": 9,
-      "files": 7
-    },
-    {
       "error": "DATA.bef_1200 is not defined",
       "regions": 9,
       "files": 1
@@ -212,11 +207,6 @@
       "error": "v is not defined",
       "regions": 9,
       "files": 1
-    },
-    {
-      "error": "expected integer in 0..=0",
-      "regions": 9,
-      "files": 3
     },
     {
       "error": "β is not defined",
@@ -304,6 +294,11 @@
       "files": 3
     },
     {
+      "error": "unexpected character '.'",
+      "regions": 6,
+      "files": 5
+    },
+    {
       "error": "expected a nonempty finite real image without units",
       "regions": 6,
       "files": 5
@@ -322,6 +317,11 @@
       "error": "Tc is not defined",
       "regions": 6,
       "files": 1
+    },
+    {
+      "error": "get_smooth is not a known function",
+      "regions": 6,
+      "files": 3
     },
     {
       "error": "waveterp2d is not a known function",
@@ -371,6 +371,16 @@
       }
     },
     {
+      "name": "get_smooth",
+      "regions": 6,
+      "files": 3,
+      "example": {
+        "file": "wavelets/Get_subb.xmcd",
+        "text": "sbf := get_smooth(w, 3)",
+        "error": "get_smooth is not a known function"
+      }
+    },
+    {
       "name": "waveterp2d",
       "regions": 6,
       "files": 1,
@@ -401,16 +411,6 @@
       }
     },
     {
-      "name": "get_smooth",
-      "regions": 5,
-      "files": 2,
-      "example": {
-        "file": "wavelets/Get_subb.xmcd",
-        "text": "sbf := get_smooth(w, 3)",
-        "error": "get_smooth is not a known function"
-      }
-    },
-    {
       "name": "basis_display2d",
       "regions": 3,
       "files": 1,
@@ -428,6 +428,16 @@
         "file": "wavelets/Dwt.xmcd",
         "text": "w := dwti(v, 4, symmlet(12))",
         "error": "dwti is not a known function"
+      }
+    },
+    {
+      "name": "get_subband",
+      "regions": 3,
+      "files": 2,
+      "example": {
+        "file": "wavelets/Get_subb.xmcd",
+        "text": "sbf := get_subband(w, 3, 0)",
+        "error": "get_subband is not a known function"
       }
     },
     {
@@ -468,6 +478,16 @@
         "file": "datapack/statspline.xmcd",
         "text": "Binterp(x[index], b)[0] =",
         "error": "Binterp is not a known function"
+      }
+    },
+    {
+      "name": "Thiele",
+      "regions": 2,
+      "files": 1,
+      "example": {
+        "file": "datapack/thiele.xmcd",
+        "text": "[\"Ref\", \"calculated\"; 290.52, °C(75); 327.78, °C(125)] =",
+        "error": "Thiele is not a known function"
       }
     },
     {
@@ -531,16 +551,6 @@
       }
     },
     {
-      "name": "get_subband",
-      "regions": 2,
-      "files": 1,
-      "example": {
-        "file": "wavelets/Get_subb.xmcd",
-        "text": "sbf := get_subband(w, 3, 0)",
-        "error": "get_subband is not a known function"
-      }
-    },
-    {
       "name": "at_point",
       "regions": 1,
       "files": 1,
@@ -558,16 +568,6 @@
         "file": "datapack/cone.xmcd",
         "text": "Roundness := Interpolate4PtPlane(X, Y, Z, 0 * mm, π * φ - dp, 10 * μm, dp)",
         "error": "Interpolate4PtPlane is not a known function"
-      }
-    },
-    {
-      "name": "Thiele",
-      "regions": 1,
-      "files": 1,
-      "example": {
-        "file": "datapack/thiele.xmcd",
-        "text": "°C(p_mexico) =",
-        "error": "Thiele is not a known function"
       }
     },
     {
@@ -978,6 +978,16 @@
         "file": "wavelets/Lct.xmcd",
         "text": "Tcpt := cpt(y, 2)",
         "error": "cpt is not a known function"
+      }
+    },
+    {
+      "name": "put_smooth2d",
+      "regions": 1,
+      "files": 1,
+      "example": {
+        "file": "wavelets/Put_subb.xmcd",
+        "text": "M2 := put_smooth2d(M2, 3, N)",
+        "error": "put_smooth2d is not a known function"
       }
     },
     {
