@@ -6046,3 +6046,27 @@ mod stage1b_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod comparison_worksheet_tests {
+    #[test]
+    fn comparison_vault_calculates_without_errors() {
+        let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("comparison_worksheets");
+        for name in [
+            "01_new_capabilities_faer.calc",
+            "02_accuracy_quadrature_stats_roots.calc",
+            "03_performance_fft_matrices_units.calc",
+        ] {
+            let path = base.join(name);
+            let sheet = crate::vault::load(&path).expect("load comparison worksheet");
+            assert_eq!(sheet.decimals, 10);
+            let calc = crate::model::calculate_in_dir(&sheet, Some(base.clone()));
+            for region in &sheet.regions {
+                if region.kind == crate::model::Kind::Math {
+                    let result = calc.results.get(&region.id).expect("math region calculated");
+                    assert!(result.error.is_none(), "{name}, region {} ({}): {:?}", region.id, region.text, result.error);
+                }
+            }
+        }
+    }
+}
