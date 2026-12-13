@@ -225,6 +225,7 @@ fn prog_while_lines(cond: &Expr, body: &ProgStmt, out: &mut Vec<MB>) {
 
 fn prog_stmt_box(stmt: &ProgStmt) -> MB {
     match stmt {
+        ProgStmt::LocalDestructure(names, e) => row(vec![name_box(&format!("[{}]", names.join("; ")), Tone::Var), op("?"), expr_box(e)]),
         ProgStmt::LocalDef(v, e) => row(vec![name_box(v, Tone::Var), MB::Gap(4.0), op("←"), MB::Gap(4.0), expr_box(e)]),
         ProgStmt::LocalIndexDef(v, idxs, e) => row(vec![
             expr_box(&Expr::Index(Box::new(Expr::Var(v.clone())), idxs.clone())),

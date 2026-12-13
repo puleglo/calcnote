@@ -1499,6 +1499,7 @@ fn parse_node_tokens(toks: &[SrcTok]) -> Result<EditNode, ()> {
 /// Convert a parsed `math::ProgStmt` into an `EditNode`.
 pub fn ast_from_prog_stmt(s: &math::ProgStmt) -> EditNode {
     match s {
+        math::ProgStmt::LocalDestructure(names, e) => EditNode::LocalDef(Box::new(ast_from_expr(&math::Expr::Matrix(names.iter().map(|n| vec![math::Expr::Var(n.clone())]).collect()))), Box::new(ast_from_expr(e))),
         math::ProgStmt::LocalDef(v, e) => EditNode::LocalDef(Box::new(EditNode::Atom(v.clone())), Box::new(ast_from_expr(e))),
         math::ProgStmt::LocalIndexDef(v, idxs, e) => EditNode::LocalDef(
             Box::new(ast_from_expr(&math::Expr::Index(

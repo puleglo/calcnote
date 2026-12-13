@@ -1534,7 +1534,10 @@ fn emit_apply(el: &XmlElem) -> (String, u8) {
         _ => {
             let callee = match op.name.as_str() {
                 "id" => format_id(op),
-                "Find" | "Minerr" | "odesolve" => op.name.clone(),
+                "Find" | "Minerr" | "odesolve" | "genfit" | "Maximize" | "Minimize" => op.name.clone(),
+                "maximize" => "Maximize".into(),
+                "minimize" => "Minimize".into(),
+                "Polyroots" => "polyroots".into(),
                 _ => wrap_if(emit_expr(op), 7),
             };
             let arg_strs: Vec<String> = args.iter().map(|a| expr_str(a)).collect();
@@ -2698,6 +2701,13 @@ fn emit_program_xml(out: &mut String, stmts: &[ProgStmt], indent: usize) {
 fn emit_prog_stmt_xml(out: &mut String, stmt: &ProgStmt, indent: usize) {
     let pad = "\t".repeat(indent);
     match stmt {
+        ProgStmt::LocalDestructure(names, expr) => {
+            let _ = writeln!(out, "{pad}<ml:localDefine><ml:matrix rows=\"{}\" cols=\"1\">", names.len());
+            for name in names { let _ = writeln!(out, "{pad}<ml:id>{}</ml:id>", xml_escape(name)); }
+            let _ = writeln!(out, "{pad}</ml:matrix>");
+            emit_expr_xml(out, expr, indent + 1);
+            let _ = writeln!(out, "{pad}</ml:localDefine>");
+        }
         ProgStmt::LocalDef(name, expr) => {
             let _ = writeln!(out, "{pad}<ml:localDefine>");
             emit_id_xml(out, name, indent + 1);
@@ -2953,6 +2963,19 @@ pub(crate) fn xml_escape(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn fitting_and_optimization_operator_tags() {
+        for (tag, name) in [("genfit", "genfit"), ("Maximize", "Maximize"), ("Minimize", "Minimize"), ("Polyroots", "polyroots"), ("maximize", "Maximize"), ("minimize", "Minimize")] {
+            let xml = format!("<ml:apply><ml:{tag} method=\"test\"/><ml:sequence><ml:id>x</ml:id><ml:id>y</ml:id></ml:sequence></ml:apply>");
+            assert_eq!(super::expr_str(&super::parse_xml(&xml).unwrap()), format!("{name}(x, y)"));
+        }
+        let expr = crate::math::parse_expr("prog([a; b] <- [1; 2]; a + b)").unwrap();
+        let mut xml = String::new();
+        super::emit_expr_xml(&mut xml, &expr, 0);
+        let imported = super::expr_str(&super::parse_xml(&xml).unwrap());
+        assert!(crate::math::parse_expr(&imported).is_ok(), "{imported}");
+    }
+
     #[test]
     fn matrix_axis_operators_roundtrip() {
         for (op, fun) in [("matcol", "col"), ("matrow", "row")] {

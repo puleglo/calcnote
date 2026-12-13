@@ -428,6 +428,7 @@ impl Equation<'_> {
 
     fn program(&mut self, s: &ProgStmt) {
         match s {
+            ProgStmt::LocalDestructure(names, e) => { self.name(&format!("[{}]", names.join("; "))); self.operator(" = "); self.expr(e, 0); }
             ProgStmt::LocalDef(name, e) => {
                 self.name(name);
                 self.operator(" = ");

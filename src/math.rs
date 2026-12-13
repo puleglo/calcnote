@@ -706,6 +706,7 @@ pub enum ProgStmt {
     Continue,
     OnError(Box<ProgStmt>, Box<ProgStmt>),
     LocalDef(String, Expr),
+    LocalDestructure(Vec<String>, Expr),
     LocalIndexDef(String, Vec<Expr>, Expr),
     If(Expr, Box<ProgStmt>),
     Otherwise(Box<ProgStmt>),
@@ -1074,6 +1075,24 @@ impl Parser {
                 }
                 _ => {}
             }
+        }
+        let saved = self.p;
+        if self.eat("[") {
+            let mut names = Vec::new();
+            loop {
+                if let Some(Tok::Ident(name)) = self.peek().cloned() {
+                    names.push(name);
+                    self.p += 1;
+                } else { break; }
+                if self.eat("]") {
+                    if self.eat("<-") {
+                        return Ok(ProgStmt::LocalDestructure(names, self.range_or_expr()?));
+                    }
+                    break;
+                }
+                if !(self.eat(";") || self.eat(",")) { break; }
+            }
+            self.p = saved;
         }
         if matches!(self.peek(), Some(Tok::Ident(_))) && matches!(self.t.get(self.p + 1), Some(Tok::Op("<-"))) {
             let name = match self.peek().cloned() {
@@ -1459,7 +1478,7 @@ impl Env {
 
 fn prog_stmt_contains_solve_call(s: &ProgStmt) -> bool {
     match s {
-        ProgStmt::LocalDef(_, e) | ProgStmt::Return(e) | ProgStmt::Expr(e) => contains_solve_call(e),
+        ProgStmt::LocalDef(_, e) | ProgStmt::LocalDestructure(_, e) | ProgStmt::Return(e) | ProgStmt::Expr(e) => contains_solve_call(e),
         ProgStmt::LocalIndexDef(_, idxs, e) => idxs.iter().any(contains_solve_call) || contains_solve_call(e),
         ProgStmt::If(c, b) | ProgStmt::For(_, c, b) | ProgStmt::While(c, b) => {
             contains_solve_call(c) || prog_stmt_contains_solve_call(b)
@@ -2026,7 +2045,7 @@ fn checked_program_value(flow: ProgFlow) -> Result<ProgFlow, String> {
 
 fn prog_stmt_mutates_env(stmt: &ProgStmt) -> bool {
     match stmt {
-        ProgStmt::LocalDef(..) | ProgStmt::LocalIndexDef(..) | ProgStmt::For(..) => true,
+        ProgStmt::LocalDef(..) | ProgStmt::LocalDestructure(..) | ProgStmt::LocalIndexDef(..) | ProgStmt::For(..) => true,
         ProgStmt::If(_, body) | ProgStmt::Otherwise(body) | ProgStmt::While(_, body) => prog_stmt_mutates_env(body),
         ProgStmt::Expr(Expr::Program(inner)) => prog_mutates_env(inner),
         ProgStmt::Break | ProgStmt::Continue => false,
@@ -2133,7 +2152,7 @@ fn exec_prog_stmt_ro(stmt: &ProgStmt, env: &Env) -> Result<ProgFlow, String> {
         ProgStmt::Return(expr) => Ok(ProgFlow::Return(eval(expr, env)?)),
         ProgStmt::Expr(Expr::Program(inner)) => exec_prog_block_ro(inner, env),
         ProgStmt::Expr(expr) => Ok(ProgFlow::Next(Some(eval(expr, env)?))),
-        ProgStmt::LocalDef(..) | ProgStmt::LocalIndexDef(..) | ProgStmt::For(..) => unreachable!(),
+        ProgStmt::LocalDef(..) | ProgStmt::LocalDestructure(..) | ProgStmt::LocalIndexDef(..) | ProgStmt::For(..) => unreachable!(),
     }
 }
 
@@ -2403,6 +2422,17 @@ fn exec_prog_stmt(stmt: &ProgStmt, local_env: &mut Env) -> Result<ProgFlow, Stri
         ProgStmt::OnError(body, fallback) => {
             exec_prog_stmt(body, local_env).and_then(checked_program_value)
                 .or_else(|_| exec_prog_stmt(fallback, local_env))
+        }
+        ProgStmt::LocalDestructure(names, expr) => {
+            let v = eval(expr, local_env)?;
+            let Value::Mat(m) = &v else { return Err("destructuring requires a vector".into()); };
+            if (m.rows != 1 && m.cols != 1) || m.len() != names.len() {
+                return Err("destructuring vector length must match the names".into());
+            }
+            for (i, name) in names.iter().enumerate() {
+                local_env.vars.insert(name.clone(), Binding::Val(Value::from_complex(m.at(i), m.dims)));
+            }
+            Ok(ProgFlow::Next(Some(v)))
         }
         ProgStmt::LocalDef(name, expr) => {
             let v = eval(expr, local_env)?;
@@ -3949,6 +3979,14 @@ fn call(name: &str, args: &[Expr], env: &Env) -> Result<Value, String> {
         }
         "cspline" | "lspline" | "pspline" | "regress" | "ksmooth" => {
             need(if matches!(name, "regress" | "ksmooth") { 3 } else { 2 })?;
+            if name == "regress" {
+                if let Value::Mat(x) = &vals[0] {
+                    if x.cols > 1 && x.rows > 1 {
+                        return multivariate_fit(x, vector(1)?, vals[2].plain_scalar("the polynomial degree")?)
+                            .map(|data| column(data, NODIM));
+                    }
+                }
+            }
             let (x, y) = (vector(0)?, vector(1)?);
             let min_len = if matches!(name, "regress" | "ksmooth") { 1 } else { 2 };
             paired_samples(x, y, min_len, name)?;
@@ -3989,7 +4027,14 @@ fn call(name: &str, args: &[Expr], env: &Env) -> Result<Value, String> {
         }
         "interp" => {
             need(4)?;
-            let (model, x, y) = (vector(0)?, vector(1)?, vector(2)?);
+            let model = vector(0)?;
+            if let Value::Mat(x) = &vals[1] {
+                if x.cols > 1 && x.rows > 1 {
+                    if !dims_eq(&x.dims, &vals[3].dims()) { return Err("interp query must have the same units as x".into()); }
+                    return multivariate_interp(model, x, vector(2)?, vector(3)?, vals[2].dims());
+                }
+            }
+            let (x, y) = (vector(1)?, vector(2)?);
             paired_samples(x, y, 1, name)?;
             if !dims_eq(&vals[1].dims(), &vals[3].dims()) {
                 return Err("interp query must have the same units as x".into());
@@ -4543,6 +4588,70 @@ fn spline_sample(x: &[f64], y: &[f64], second: &[f64], query: f64) -> f64 {
     let s = 1.0 - t;
     s * y[i] + t * y[i + 1]
         + ((s * s * s - s) * second[i] + (t * t * t - t) * second[i + 1]) * h * h / 6.0
+}
+
+// Enumerate all monomials with total degree <= k, including cross terms.
+fn polynomial_powers(d: usize, k: usize) -> Vec<Vec<usize>> {
+    fn visit(d: usize, left: usize, prefix: &mut Vec<usize>, out: &mut Vec<Vec<usize>>) {
+        if d == 0 { out.push(prefix.clone()); return; }
+        for power in 0..=left {
+            prefix.push(power);
+            visit(d - 1, left - power, prefix, out);
+            prefix.pop();
+        }
+    }
+    let mut out = Vec::new();
+    visit(d, k, &mut Vec::new(), &mut out);
+    out
+}
+
+fn multivariate_fit(x: &Matrix, y: &[f64], degree: f64) -> Result<Vec<f64>, String> {
+    if !degree.is_finite() || degree.fract() != 0.0 || degree < 0.0 || degree >= x.rows as f64 {
+        return Err("regress requires a nonnegative degree smaller than the sample count".into());
+    }
+    if x.rows != y.len() || x.is_complex() || !y.iter().all(|v| v.is_finite()) || !x.real_data().iter().all(|v| v.is_finite()) {
+        return Err("regress requires finite real samples and one y per row".into());
+    }
+    // Bound the basis size before enumerating it.
+    let mut terms = 1usize;
+    for i in 1..=degree as usize {
+        terms = terms.checked_mul(x.cols + i).ok_or("regress basis too large")? / i;
+        if terms > x.rows { return Err("regress needs at least as many samples as polynomial terms".into()); }
+    }
+    let powers = polynomial_powers(x.cols, degree as usize);
+    let mut model = vec![5.0, x.cols as f64, degree];
+    for j in 0..x.cols {
+        let lo = (0..x.rows).map(|i| x.get(i,j)).fold(f64::INFINITY, f64::min);
+        let hi = (0..x.rows).map(|i| x.get(i,j)).fold(f64::NEG_INFINITY, f64::max);
+        let center = lo * 0.5 + hi * 0.5;
+        model.extend([center, if lo == hi { 1.0 } else { (hi-center).max(center-lo) }]);
+    }
+    let mut design = Vec::new();
+    for i in 0..x.rows {
+        for powers in &powers {
+            design.push(powers.iter().enumerate().map(|(j,&p)| ((x.get(i,j)-model[3+2*j])/model[4+2*j]).powi(p as i32)).product());
+        }
+    }
+    model.extend(least_squares(design, x.rows, powers.len(), y)?);
+    Ok(model)
+}
+
+fn multivariate_interp(model: &[f64], x: &Matrix, y: &[f64], query: &[f64], dims: Dims) -> Result<Value, String> {
+    let d = x.cols;
+    if x.rows != y.len() || query.len() != d || !query.iter().all(|v| v.is_finite()) {
+        return Err("interp requires one query coordinate per predictor and one y per row".into());
+    }
+    if model.len() < 3+2*d || model[0] != 5.0 || model[1] != d as f64 || !model[2].is_finite() || model[2] < 0.0 || model[2].fract() != 0.0 || model[2] >= x.rows as f64 {
+        return Err("interp expects a multivariate regress model".into());
+    }
+    let powers = polynomial_powers(d, model[2] as usize);
+    if model.len() != 3+2*d+powers.len() || (0..d).any(|j| !model[4+2*j].is_finite() || model[4+2*j] <= 0.0) {
+        return Err("invalid multivariate regress model".into());
+    }
+    let value = powers.iter().zip(&model[3+2*d..]).map(|(powers, &a)| {
+        a * powers.iter().enumerate().map(|(j,&p)| ((query[j]-model[3+2*j])/model[4+2*j]).powi(p as i32)).product::<f64>()
+    }).sum();
+    Ok(Value::Num(value, dims))
 }
 
 fn polynomial_fit(x: &[f64], y: &[f64], degree: usize) -> Result<Vec<f64>, String> {
@@ -5502,6 +5611,26 @@ mod tests {
             }
         }
         last.unwrap()
+    }
+
+    #[test]
+    fn program_destructuring() {
+        for lhs in ["[a; b]", "[a, b]"] {
+            assert_close(run(&[&format!("prog({lhs} <- [1; 2]; a + b)")]).scalar().unwrap(), 3.0);
+        }
+        assert_eval_error("prog([a; b] <- [1; 2; 3]; a)", "length");
+        assert_eval_error("prog([a; b] <- 1; a)", "vector");
+        assert_close(run(&["a := 9", "prog([a; b] <- [1; 2]; a+b)", "a"]).scalar().unwrap(), 9.0);
+    }
+
+    #[test]
+    fn multivariate_quadratic_regression() {
+        let x = "X := [0,0; 1,0; 0,1; 1,1; 2,0; 0,2; 2,1; 1,2; 2,2]";
+        // 1 + 2*x + 3*y + 4*x^2 + 5*x*y + 6*y^2
+        let y = "y := [1; 7; 10; 21; 21; 31; 40; 47; 71]";
+        assert_close(run(&[x, y, "p := regress(X,y,2)", "interp(p,X,y,[0.5; 1.5])"]).scalar().unwrap(), 24.75);
+        assert_close(run(&[x, y, "p := regress(X,y,2)", "interp(p,X,y,[2, 1])"]).scalar().unwrap(), 40.0);
+        assert_eval_error("regress([0,0; 1,0; 0,1], [1;2;3], 2)", "samples");
     }
 
     #[test]

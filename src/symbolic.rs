@@ -1272,6 +1272,7 @@ pub fn format_expr(expr: &Expr) -> String {
     }
     fn program(p: &ProgStmt) -> String {
         match p {
+            ProgStmt::LocalDestructure(names, e) => format!("[{}] <- {}", names.join("; "), format_expr(e)),
             ProgStmt::LocalDef(x, e) => format!("{x} <- {}", format_expr(e)),
             ProgStmt::LocalIndexDef(x, a, e) => format!(
                 "{x}[{}] <- {}",
