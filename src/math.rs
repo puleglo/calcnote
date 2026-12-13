@@ -5055,9 +5055,23 @@ fn integrate_gk15(
     if let Some(e) = error.into_inner() { return Err(e); }
     if !result.integral.is_finite() || !result.error_estimate.is_finite()
         || result.error_estimate > tol * (1.0 + result.integral.abs()) {
-        return Err("integration did not converge".into());
+        return adaptive_gk15(a, b, tol, &mut **f.borrow_mut(), 24).map(|v| sign*v);
     }
     Ok(sign * result.integral)
+}
+
+// Embedded Gauss 7 / Kronrod 15 rule; subdivide only where the error requires it.
+fn adaptive_gk15(a:f64,b:f64,tol:f64,f:&mut dyn FnMut(f64)->Result<f64,String>,depth:usize)->Result<f64,String>{
+    const X:[f64;8]=[0.9914553711208126,0.9491079123427585,0.8648644233597691,0.7415311855993945,0.5860872354676911,0.4058451513773972,0.2077849550078985,0.];
+    const K:[f64;8]=[0.02293532201052922,0.06309209262997855,0.1047900103222502,0.1406532597155259,0.1690047266392679,0.1903505780647854,0.2044329400752989,0.2094821410847278];
+    const G:[f64;4]=[0.1294849661688697,0.2797053914892766,0.3818300505051189,0.4179591836734694];
+    let mid=a+(b-a)*0.5;let h=(b-a)*0.5;let y=f(mid)?;let mut k=K[7]*y;let mut g=G[3]*y;
+    for i in 0..7 {let y=f(mid-h*X[i])?+f(mid+h*X[i])?;k+=K[i]*y;if i%2==1 {g+=G[i/2]*y;}}
+    k*=h;g*=h;
+    if !k.is_finite(){return Err("integration encountered a non-finite value".into());}
+    if (k-g).abs()<=tol*(1.+k.abs()){return Ok(k);}
+    if depth==0 {return Err("integration did not converge".into());}
+    Ok(adaptive_gk15(a,mid,tol/2.,f,depth-1)?+adaptive_gk15(mid,b,tol/2.,f,depth-1)?)
 }
 
 fn levenberg_marquardt(
@@ -5669,6 +5683,11 @@ fn unit_expr_parts(e: &Expr) -> UnitParts {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn piecewise_int_fallback() {
+        let v=run(&["TOL := 0.00000001", "lin(x) := if(x < 0.2, x, 0.2)", "int(lin(x), x, 0, 0.5) ="]);
+        assert!((v.scalar().unwrap()-0.08).abs()<1e-8);
+    }
     fn run(lines: &[&str]) -> Value {
         let mut env = Env::standard();
         let mut last = None;
@@ -6882,4 +6901,10 @@ mod p5a_tests {
         env.vars.insert("FRAME".into(),Binding::Val(Value::num(8.)));
         assert_eq!(expr("FRAME",&env).scalar().unwrap(),8.);
     }
+}
+
+#[cfg(test)]
+mod p5b_tests {
+ use super::*;
+ #[test] fn piecewise_gk15(){let v=adaptive_gk15(0.,0.5,1e-10,&mut |x|Ok(if x<0.2 {x}else{0.2}),24).unwrap();assert!((v-0.08).abs()<1e-9);}
 }

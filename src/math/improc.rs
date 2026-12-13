@@ -173,6 +173,23 @@ fn otsu(a: &Mat<f64>) -> f64 {
     }
 }
 pub(super) fn call(name: &str, args: &[Value]) -> Option<R> {
+    if name=="gaussdeconv" {return Some((|| {
+        if args.len()!=3 {return Err("gaussdeconv expects image,sigma,regularization".into());}
+        let a=image(&args[0])?;let sigma=args[1].plain_scalar("sigma")?;
+        if !sigma.is_finite() || sigma<=0. {return Err("sigma must be positive".into());}
+        let mask=make(a.nrows(),a.ncols(),|i,j| {let y=i.min(a.nrows()-i) as f64/a.nrows() as f64;let x=j.min(a.ncols()-j) as f64/a.ncols() as f64;(-2.*PI*PI*sigma*sigma*(x*x+y*y)).exp()});
+        run("matdeconv",&[args[0].clone(),out(mask),args[2].clone()])
+    })());}
+    if name=="skeleton" {return Some(if args.len()==1 {run("thin",&[args[0].clone(),Value::num(0.)])}else{Err("skeleton expects image".into())});}
+    if name=="difedge" {return Some(run("compgrad",args));}
+    if name=="extract" {return Some((|| {
+        if args.len()!=2 {return Err("extract expects image,channel".into());}
+        let a=image(&args[0])?;let ch=args[1].plain_scalar("channel")?;
+        if ch.fract()!=0. || !(1. ..=3.).contains(&ch) {return Err("channel must be 1..3".into());}
+        let ch=ch as usize-1;
+        if a.ncols()%3==0 {let n=a.ncols()/3;Ok(out(make(a.nrows(),n,|i,j|a[(i,j+ch*n)])))}
+        else {Ok(out(make(a.nrows(),a.ncols(),|i,j| ((a[(i,j)] as u32 >> (8*(2-ch)))&255) as f64)))}
+    })());}
     if name != "mask" && !NAMES.contains(&name) {
         return None;
     }
@@ -1420,4 +1437,17 @@ mod compatibility_tests {
         assert_eq!(z[(0, 0)], 50.);
         assert_eq!(z[(0, 1)], 0.);
     }
+}
+
+#[cfg(test)]
+mod tail_tests {
+ use super::*;
+ #[test] fn channels_and_skeleton(){
+ let x=Value::Mat(Matrix::real(1,6,vec![10.,11.,20.,21.,30.,31.],NODIM));
+ let z=call("extract",&[x,Value::num(2.)]).unwrap().unwrap();
+ assert_eq!(image(&z).unwrap()[(0,1)],21.);
+ let x=Value::Mat(Matrix::real(3,3,vec![0.,1.,0.,0.,1.,0.,0.,1.,0.],NODIM));
+ let y=call("skeleton",&[x.clone()]).unwrap().unwrap();
+ assert_eq!(image(&y).unwrap(),image(&x).unwrap());
+ }
 }

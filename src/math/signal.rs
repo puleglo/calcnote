@@ -5,6 +5,7 @@ use num_complex::Complex64 as Z;
 use rustfft::FftPlanner;
 use std::f64::consts::PI;
 type R = Result<Value, String>;
+thread_local! { static DEFAULT_WINDOW: std::cell::Cell<u8> = const { std::cell::Cell::new(0) }; }
 fn err<T>(s: &str) -> Result<T, String> {
     Err(s.into())
 }
@@ -149,7 +150,7 @@ fn window(name: &str, n: usize, a: f64) -> Vec<f64> {
 }
 fn win(v: Option<&Value>, n: usize) -> Result<Vec<f64>, String> {
     match v {
-        None => Ok(vec![1.; n]),
+        None => DEFAULT_WINDOW.with(|w| win(Some(&Value::num(w.get() as f64)), n)),
         Some(Value::Mat(_)) => {
             let x = vec(v.unwrap())?;
             if x.len() > n || x.iter().any(|z| z.im != 0.) {
@@ -259,6 +260,11 @@ fn subst(p: &[Z], u: &[Z], v: &[Z], degree: usize) -> Vec<Z> {
     r
 }
 pub(super) fn call(name: &str, v: &[Value]) -> Option<R> {
+    if name == "setwindow" {return Some((|| {
+        if v.len()!=1 {return err("setwindow expects index");}
+        let k=scalar(&v[0])?;if k.fract()!=0. || !(0. ..=7.).contains(&k) {return err("window index must be 0..7");}
+        DEFAULT_WINDOW.with(|w|w.set(k as u8));Ok(Value::num(k))
+    })());}
     if name == "mag" {
         return Some((|| {
             let [x] = v else {

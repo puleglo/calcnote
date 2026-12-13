@@ -109,7 +109,6 @@ fn thiele(x: &[f64], y: &[f64]) -> Result<Vec<f64>, String> {
     }
     Ok(c)
 }
-#[cfg(test)]
 fn rational(x: &[f64], c: &[f64], q: f64) -> f64 {
     let mut v = *c.last().unwrap();
     for i in (0..c.len() - 1).rev() {
@@ -187,6 +186,18 @@ pub(super) fn spline_interp(
     })
 }
 pub(super) fn call(name: &str, a: &[Value], origin: f64) -> Option<Result<Value, String>> {
+    if name=="Binterp" {return Some((|| {if a.len()!=2 {return Err("Binterp expects query,model".into());} {let c=vec(&a[1])?; if c.len()<4 || c[0]!=23. {return Err("invalid spline model".into());} spline_interp(&c[2..],integer(&Value::num(c[1]),0,20)?,&a[0],NODIM)}})());}
+    if name=="Thiele" {return Some((|| {if a.len()!=3 {return Err("Thiele expects nodes,coefficients,query".into());} let x=vec(&a[0])?;let c=vec(&a[1])?;if x.len()!=c.len() {return Err("node and coefficient lengths differ".into());} super::map(&a[2],NODIM,|q| rational(&x,&c,q))})());}
+    if name=="qqplot" {return Some((|| {
+        if a.is_empty() || a.len()>2 {return Err("qqplot expects data[,distribution or data]".into());}
+        let mut x=vec(&a[0])?; x.sort_by(f64::total_cmp);
+        let y=if a.len()==1 || matches!(&a[1],Value::Str(_)) {
+            let law=if a.len()==1 {"normal"} else if let Value::Str(s)=&a[1] {s.as_str()}else{unreachable!()};
+            if !matches!(law,"normal"|"weibull") {return Err("unsupported qqplot distribution".into());}
+            (0..x.len()).map(|i| {let p=(i as f64+0.5)/x.len() as f64;if law=="normal" {Normal::new(0.,1.).unwrap().inverse_cdf(p)}else{(-(1.-p).ln()).ln()}}).collect::<Vec<_>>()
+        }else{let mut y=vec(&a[1])?;y.sort_by(f64::total_cmp);if y.len()!=x.len(){return Err("qqplot data lengths differ".into());}y};
+        Ok(Value::Mat(Matrix::real(x.len(),2,y.into_iter().zip(x).flat_map(|(y,x)|[y,x]).collect(),NODIM)))
+    })());}
     let arity = match name {
         "Rank" | "order" | "Thielecoeff" | "polycoeff" | "kendltau2" | "contingtbl" => {
             if matches!(name, "Thielecoeff" | "polycoeff") {
@@ -204,9 +215,10 @@ pub(super) fn call(name: &str, a: &[Value], origin: f64) -> Option<Result<Value,
         _ => return None,
     };
     Some((|| {
-        if a.len() != arity {
+        if a.len() != arity && !(name=="rationalfitnp" && a.len()==6) {
             return Err(format!("{name} expects {arity} arguments"));
         }
+        if name=="rationalfitnp" && a.len()==6 && scalar(&a[5])?<=0. {return Err("fit accuracy must be positive".into());}
         let x = if matches!(name, "Scale" | "kendltau2" | "contingtbl") {
             Vec::new()
         } else {
@@ -968,4 +980,11 @@ fn rat_value(x: &[f64], y: &[f64], q: f64) -> Result<f64, String> {
     } else {
         Ok(p / d)
     }
+}
+
+#[cfg(test)]
+mod tail_tests {
+ use super::*;
+ #[test] fn normal_qqplot(){let x=out(vec![3.,1.,2.]);let v=call("qqplot",&[x,Value::Str("normal".into())],0.).unwrap().unwrap();if let Value::Mat(m)=v {assert_eq!(m.cols,2);assert_eq!(m.get(1,1),2.);assert!(m.get(1,0).abs()<1e-12);}else{panic!()}}
+ #[test] fn thiele_nodes(){let x=out(vec![0.,1.,2.]);let y=out(vec![1.,2.,4.]);let c=call("Thielecoeff",&[x.clone(),y],0.).unwrap().unwrap();let v=call("Thiele",&[x,c,Value::num(1.)],0.).unwrap().unwrap();assert!((v.scalar().unwrap()-2.).abs()<1e-12);}
 }

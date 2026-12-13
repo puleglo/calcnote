@@ -300,6 +300,7 @@ pub(super) fn call(name: &str, a: &[Value]) -> Option<Result<Value, String>> {
     if matches!(name, "wave" | "iwave") && a.len() == 1 {
         return None;
     }
+    if matches!(name, "get_smooth" | "put_smooth" | "get_detail" | "put_detail" | "get_subband" | "put_subband" | "get_smooth2d" | "put_smooth2d") { return Some(tail(name,a)); }
     if !matches!(
         name,
         "daublet"
@@ -732,4 +733,35 @@ mod tests {
             mat(&m).unwrap().real_data()
         );
     }
+}
+
+fn tail(name: &str, a: &[Value]) -> Result<Value,String> {
+    let put=name.starts_with("put"); let sub=name.ends_with("subband");
+    let expected=2+usize::from(sub)+usize::from(put);
+    if a.len()!=expected {return Err(format!("{name} expects {expected} arguments"));}
+    let m=mat(&a[0])?; let l=int(&a[1],maxlevel(m))?;
+    if name.ends_with("2d") {
+        let mut args=vec![a[0].clone(),a[1].clone(),Value::num(0.),Value::num(0.)];
+        if put {args.push(a[2].clone());}
+        return run(if put {"put_subband2d"} else {"get_subband2d"},&args);
+    }
+    if m.rows!=1 && m.cols!=1 {return Err("expected vector".into());}
+    let k=if sub {int(&a[2],(1<<l)-1)?} else {usize::from(name.contains("detail"))};
+    if k>=1<<l {return Err("detail requires positive level".into());}
+    let n=m.len()>>l; let start=k*n; let mut d=m.real_data();
+    if put {let v=mat(a.last().unwrap())?; if v.len()!=n || v.dims!=m.dims {return Err("replacement shape or units mismatch".into());} d[start..start+n].copy_from_slice(&v.real_data()); Ok(Value::Mat(Matrix::real(m.rows,m.cols,d,m.dims)))}
+    else {Ok(Value::Mat(Matrix::real(if m.rows==1 {1}else{n},if m.rows==1 {n}else{1},d[start..start+n].to_vec(),m.dims)))}
+}
+
+#[cfg(test)]
+mod tail_tests {
+ use super::*;
+ #[test] fn subbands_roundtrip(){
+ let x=output(8,1,(0..8).map(|i|i as f64).collect());
+ for name in ["smooth","detail","subband"] {
+ let mut a=vec![x.clone(),Value::num(2.)];if name=="subband" {a.push(Value::num(2.));}
+ let y=tail(&format!("get_{name}"),&a).unwrap();a.push(y);
+ assert_eq!(mat(&tail(&format!("put_{name}"),&a).unwrap()).unwrap().real_data(),mat(&x).unwrap().real_data());
+ }
+ }
 }
