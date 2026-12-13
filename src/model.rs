@@ -3,7 +3,7 @@
 use crate::math::{self, Binding, Env, Expr, Shown, Stmt, UserFunc, Value};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Kind {
@@ -1160,7 +1160,7 @@ fn calculate_regions(
                                     calc.vars.push((format!("{name}({})", params.join(", ")), "function".into()));
                                     env.funcs.insert(
                                         name.clone(),
-                                        Rc::new(UserFunc::new_named(name.clone(), params.clone(), expr.clone(), &env)),
+                                        Arc::new(UserFunc::new_named(name.clone(), params.clone(), expr.clone(), &env)),
                                     );
                                     if math::contains_solve_call(expr) {
                                         env.solve_constraints = None;
@@ -1212,7 +1212,7 @@ fn calculate_regions(
         calc.results.insert(id, res);
         if until == Some(id) { break; }
     }
-    calc.trace_log = std::mem::take(&mut *env.trace_log.borrow_mut());
+    calc.trace_log = std::mem::take(&mut *env.trace_log.lock().unwrap_or_else(|e| e.into_inner()));
     calc.millis = start.elapsed().as_secs_f64() * 1000.0;
     calc
 }
@@ -1326,7 +1326,7 @@ mod tests {
     fn surface_grid_is_shared_by_contour_scatter_and_bars() {
         let mut env = Env::standard();
         env.vars.insert("ORIGIN".into(), Binding::Val(Value::num(1.0)));
-        env.funcs.insert("f".into(), Rc::new(UserFunc::new(
+        env.funcs.insert("f".into(), Arc::new(UserFunc::new(
             vec!["a".into(), "b".into()], math::parse_expr("a - b").unwrap(), &env,
         )));
         let contour = plot_data(&PlotSpec { ys: "x + y".into(), ..PlotSpec::default_contour() }, &env).surface.unwrap();

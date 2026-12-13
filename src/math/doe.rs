@@ -1,3 +1,5 @@
+use rayon::prelude::*;
+
 use super::{
     Env, Expr, Matrix, NODIM, Value, eval, is_dimless, named_call, sample_user_function, stats,
 };
@@ -277,22 +279,24 @@ pub(super) fn montecarlo(args: &[Expr], env: &Env) -> Result<Value, String> {
             Err("invalid Monte Carlo distribution or parameters".to_string())
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let mut data = Vec::with_capacity(n);
-    let mut dims = NODIM;
-    for i in 0..n {
-        let x = samples
-            .iter()
-            .map(|spec| Value::num(spec.draw()))
-            .collect::<Vec<_>>();
-        let value = sample_user_function(&f, &x, env)?;
-        if i == 0 {
-            dims = value.dims();
-        }
+    // Draw on the caller's seeded RNG before scheduling work, keeping inputs
+    // and output order independent of Rayon's worker count and scheduling.
+    let inputs: Vec<Vec<Value>> = (0..n)
+        .map(|_| samples.iter().map(|spec| Value::num(spec.draw())).collect())
+        .collect();
+    let evaluate = |x: &Vec<Value>| sample_user_function(&f, x, env);
+    let values = if n >= 256 {
+        inputs.par_iter().map(evaluate).collect::<Result<Vec<_>, String>>()?
+    } else {
+        inputs.iter().map(evaluate).collect::<Result<Vec<_>, String>>()?
+    };
+    let dims = values[0].dims();
+    let data = values.iter().map(|value| {
         if !super::dims_eq(&value.dims(), &dims) {
             return Err("Monte Carlo outputs must have matching units".into());
         }
-        data.push(value.scalar()?);
-    }
+        value.scalar()
+    }).collect::<Result<Vec<_>, String>>()?;
     Ok(Value::Mat(Matrix::real(n, 1, data, dims)))
 }
 
@@ -412,6 +416,44 @@ mod tests {
         math::{Env, Value, eval, parse_expr},
         model::{self, Kind, Sheet},
     };
+
+    #[test]
+    fn env_is_send_sync() {
+        fn assert_send_sync<T: Send + Sync>() {}
+        assert_send_sync::<Env>();
+    }
+
+    #[test]
+    fn parallel_monte_carlo_statistics_reproducibility_and_errors() {
+        use std::sync::Arc;
+        use crate::math::UserFunc;
+
+        let mut env = Env::standard();
+        env.funcs.insert("f".into(), Arc::new(UserFunc::new(
+            vec!["x".into()], parse_expr("x").unwrap(), &env,
+        )));
+        let run = || {
+            eval(&parse_expr("Seed(73)").unwrap(), &env).unwrap();
+            let Value::Mat(m) = eval(
+                &parse_expr("montecarlo(f, [5,2], 1000)").unwrap(), &env,
+            ).unwrap() else { panic!("expected sample matrix") };
+            m
+        };
+        let samples = run();
+        assert_eq!((samples.rows, samples.cols), (1000, 1));
+        assert_eq!(samples.real_data(), run().real_data());
+        let data = samples.real_data();
+        let mean = data.iter().sum::<f64>() / data.len() as f64;
+        let std = (data.iter().map(|x| (x - mean).powi(2)).sum::<f64>()
+            / (data.len() - 1) as f64).sqrt();
+        assert!((mean - 5.0).abs() < 0.2, "mean: {mean}");
+        assert!((std - 2.0).abs() < 0.2, "std: {std}");
+
+        env.funcs.insert("bad".into(), Arc::new(UserFunc::new(
+            vec!["x".into()], parse_expr("missing_variable").unwrap(), &env,
+        )));
+        assert!(eval(&parse_expr("montecarlo(bad, [5,2], 1000)").unwrap(), &env).is_err());
+    }
 
     #[test]
     fn designs_statistics_wavelets_and_monte_carlo() {

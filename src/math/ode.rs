@@ -2,7 +2,7 @@ use super::{
     Binding, Env, Expr, Matrix, NODIM, UserFunc, Value, eval, is_dimless, named_call,
     sample_user_function, unwrap_var_name,
 };
-use std::rc::Rc;
+use std::sync::Arc;
 use faer::linalg::solvers::Solve;
 
 type Vector = Vec<f64>;
@@ -913,10 +913,10 @@ fn solve_given(name: &str, args: &[Expr], env: &mut Env) -> Result<String, Strin
     );
     env.funcs.insert(
         name.into(),
-        Rc::new(UserFunc {
+        Arc::new(UserFunc {
             params: vec![t.into()],
             body: Expr::Call(INTERPOLATE.into(), vec![Expr::Var(t.into())]),
-            env: Rc::new(closure),
+            env: Arc::new(closure),
             self_name: None,
         }),
     );

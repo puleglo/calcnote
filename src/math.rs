@@ -5,7 +5,7 @@ use faer::linalg::solvers::Solve;
 
 use rustc_hash::FxHashMap;
 use std::sync::OnceLock;
-use std::rc::Rc;
+use std::sync::Arc;
 
 // ---------------------------------------------------------------- units
 
@@ -1267,13 +1267,13 @@ pub fn parse_stmt(src: &str) -> Result<Stmt, String> {
 #[derive(Clone)]
 pub enum Binding {
     Val(Value),
-    Func(Rc<UserFunc>),
+    Func(Arc<UserFunc>),
 }
 
 pub struct UserFunc {
     pub params: Vec<String>,
     pub body: Expr,
-    pub env: Rc<Env>,
+    pub env: Arc<Env>,
     pub self_name: Option<String>,
 }
 
@@ -1291,18 +1291,18 @@ impl UserFunc {
 pub struct Env {
     pub vars: FxHashMap<String, Binding>,
     pub symbolic_defs: FxHashMap<String, Expr>,
-    pub funcs: FxHashMap<String, Rc<UserFunc>>,
+    pub funcs: FxHashMap<String, Arc<UserFunc>>,
     pub solve_constraints: Option<Vec<Expr>>,
     pub base_dir: Option<PathBuf>,
     pub(crate) file_writes_disabled: bool,
-    pub trace_log: Rc<std::cell::RefCell<Vec<(String, String)>>>,
-    pub(crate) parent: Option<Rc<Env>>,
-    pub(crate) call_frame: Option<(Rc<UserFunc>, Vec<Binding>)>,
+    pub trace_log: Arc<std::sync::Mutex<Vec<(String, String)>>>,
+    pub(crate) parent: Option<Arc<Env>>,
+    pub(crate) call_frame: Option<(Arc<UserFunc>, Vec<Binding>)>,
 }
 
 impl Env {
-    pub fn snapshot_for_closure(&self) -> Rc<Env> {
-        Rc::new(Env {
+    pub fn snapshot_for_closure(&self) -> Arc<Env> {
+        Arc::new(Env {
             vars: self.vars.clone(),
             symbolic_defs: FxHashMap::default(),
             funcs: self.funcs.clone(),
@@ -1315,7 +1315,7 @@ impl Env {
         })
     }
 
-    pub fn child_of(parent: Rc<Env>, trace_log: Rc<std::cell::RefCell<Vec<(String, String)>>>) -> Env {
+    pub fn child_of(parent: Arc<Env>, trace_log: Arc<std::sync::Mutex<Vec<(String, String)>>>) -> Env {
         let file_writes_disabled = parent.file_writes_disabled;
         let solve_constraints = parent.solve_constraints.clone();
         Env {
@@ -1371,7 +1371,7 @@ impl Env {
         self.parent.as_deref().is_some_and(|p| p.has_func(name))
     }
 
-    pub fn get_func(&self, name: &str) -> Option<Rc<UserFunc>> {
+    pub fn get_func(&self, name: &str) -> Option<Arc<UserFunc>> {
         if !self.funcs.is_empty() {
             if let Some(f) = self.funcs.get(name) {
                 return Some(f.clone());
@@ -3032,7 +3032,7 @@ fn call(name: &str, args: &[Expr], env: &Env) -> Result<Value, String> {
                 [Value::Str(label), value] => (label.as_str(), value),
                 _ => return Err(format!("{name} expects a value or a string label and value")),
             };
-            let mut trace = env.trace_log.borrow_mut();
+            let mut trace = env.trace_log.lock().unwrap_or_else(|e| e.into_inner());
             if trace.len() < 500 {
                 let mut label: String = label.chars().take(512).collect();
                 if name == "pause" { label.insert_str(0, "[PAUSE] "); }
@@ -5322,7 +5322,7 @@ mod tests {
                     env.vars.insert(name, Binding::Val(v));
                 }
                 Stmt::Func { name, params, expr } => {
-                    env.funcs.insert(name.clone(), Rc::new(UserFunc::new_named(name, params, expr, &env)));
+                    env.funcs.insert(name.clone(), Arc::new(UserFunc::new_named(name, params, expr, &env)));
                 }
                 Stmt::Eval { expr, .. } | Stmt::Bare(expr) => last = Some(eval(&expr, &env).unwrap()),
                 Stmt::IndexDefine { .. } | Stmt::SymEval { .. } => {}
