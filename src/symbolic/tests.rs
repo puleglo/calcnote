@@ -398,3 +398,15 @@ fn stage4a_symbolic_matrix() {
         )
     );
 }
+
+#[test]
+fn egg_symbolic_identities() {
+    for (source, expected) in [
+        ("sin(x)^2 + cos(x)^2 -> simplify", "1"),
+        ("cosh(x)^2 - sinh(x)^2 -> simplify", "1"),
+        ("ln(exp(x)) -> simplify", "x"),
+        ("tan(x) * cos(x) -> simplify", "sin(x)"),
+    ] {
+        check(source, expected);
+    }
+}

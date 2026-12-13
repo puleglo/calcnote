@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, HashMap};
 
 mod algebra;
 mod calculus;
+mod egraph;
 mod precision;
 #[cfg(test)]
 mod tests;
@@ -1051,7 +1052,10 @@ pub fn eval_symbolic(expr: &Expr, modifiers: &[SymMod], env: &Env) -> ResultExpr
                 .and_then(variable)
         };
         result = match m.keyword.as_str() {
-            "simplify" if args.is_empty() => algebra::factor_symbolic_sum(simplify(result)),
+            "simplify" if args.is_empty() => {
+                let result = egraph::simplify_with_egg(&result).unwrap_or(result);
+                algebra::factor_symbolic_sum(simplify(result))
+            },
             "expand" if args.is_empty() => expand(result)?,
             "factor" if args.is_empty() => factor(result)?,
             "numer" | "denom" if args.is_empty() => {

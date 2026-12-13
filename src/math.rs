@@ -6353,6 +6353,7 @@ mod comparison_worksheet_tests {
             "03_performance_fft_matrices_units.calc",
             "04_multithreading_and_stage1c.calc",
             "05_stage3_solvers_ad_ode.calc",
+            "06_stage4_symbolic_cas.calc",
         ] {
             let path = base.join(name);
             let sheet = crate::vault::load(&path).expect("load comparison worksheet");
