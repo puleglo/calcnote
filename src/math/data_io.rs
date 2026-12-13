@@ -7,14 +7,25 @@ use std::sync::atomic::{AtomicU64, Ordering};
 mod extended;
 
 pub(super) fn resolve_data_path(env: &Env, raw: &str) -> PathBuf {
-    let path = Path::new(raw);
-    if path.is_absolute() {
-        return path.to_owned();
+    let normalized = raw.replace('\\', "/");
+    let path = Path::new(&normalized);
+    let absolute = if path.is_absolute() { path.to_owned() } else {
+        env.effective_base_dir().map(Path::to_owned)
+            .unwrap_or_else(|| std::env::current_dir().unwrap_or_default()).join(path)
+    };
+    if absolute.exists() { return absolute; }
+    let mut resolved = PathBuf::new();
+    for component in absolute.components() {
+        let candidate = resolved.join(component.as_os_str());
+        if candidate.exists() { resolved = candidate; continue; }
+        let matched = fs::read_dir(&resolved).ok().and_then(|entries| {
+            entries.filter_map(Result::ok).find(|entry|
+                entry.file_name().to_string_lossy().eq_ignore_ascii_case(&component.as_os_str().to_string_lossy()))
+                .map(|entry| entry.path())
+        });
+        resolved = matched.unwrap_or(candidate);
     }
-    if let Some(base) = env.effective_base_dir() {
-        return base.join(path);
-    }
-    std::env::current_dir().map_or_else(|_| path.to_owned(), |base| base.join(path))
+    resolved
 }
 
 #[derive(Clone, Copy)]
@@ -189,7 +200,7 @@ fn read_image(path: &Path) -> Result<Value, String> {
 }
 
 pub(super) fn is_read(name: &str) -> bool {
-    matches!(name, "READCSV" | "READPRN" | "READFILE" | "READ_IMAGE" | "READEXCEL" | "READBMP" | "READRGB" | "READBIN")
+    matches!(name, "READWAV" | "READCSV" | "READPRN" | "READFILE" | "READ_IMAGE" | "READEXCEL" | "READBMP" | "READRGB" | "READBIN")
 }
 
 pub(super) fn is_write(name: &str) -> bool {
@@ -232,6 +243,7 @@ pub(super) fn call(name: &str, args: &[Value], env: &Env) -> Result<Value, Strin
             write_table(&path, table, sep, name == "APPENDPRN").map(|()| table.clone())
         }
         ("READ_IMAGE", []) => read_image(&path),
+        ("READWAV", []) => read_wav(&path),
         _ => return Err(format!("invalid number of arguments for {name}")),
     };
     result.map_err(|error| format!("{name} {}: {error}", path.display()))
@@ -249,6 +261,116 @@ mod csv_tests {
         assert_eq!(value.to_vec(), vec![1.0, 2.0, 3.0, 4.0]);
         write_table(&path, &value, ',', false).unwrap();
         assert_eq!(read_table(&path, TableFormat::Csv, None, None).unwrap().to_vec(), value.to_vec());
+        fs::remove_file(path).unwrap();
+    }
+}
+
+// RIFF/WAVE PCM and IEEE float samples, frames in rows and channels in columns.
+fn read_wav(path: &Path) -> Result<Value, String> {
+    let bytes = fs::read(path).map_err(|e| e.to_string())?;
+    let u16le = |b: &[u8]| u16::from_le_bytes([b[0], b[1]]);
+    let u32le = |b: &[u8]| u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+    if bytes.len() < 12 || &bytes[..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
+        return Err("expected a RIFF/WAVE file".into());
+    }
+    let end = (u32le(&bytes[4..8]) as usize).checked_add(8).ok_or("invalid WAV length")?;
+    if end > bytes.len() || end < 12 { return Err("truncated WAV file".into()); }
+    let mut offset = 12;
+    let (mut format, mut data) = (None, None);
+    while offset < end {
+        if end - offset < 8 { return Err("truncated WAV chunk".into()); }
+        let size = u32le(&bytes[offset + 4..offset + 8]) as usize;
+        let start = offset + 8;
+        let stop = start.checked_add(size).filter(|&n| n <= end).ok_or("truncated WAV chunk")?;
+        match &bytes[offset..offset + 4] {
+            b"fmt " => {
+                if size < 16 { return Err("invalid WAV format".into()); }
+                format = Some((u16le(&bytes[start..]), u16le(&bytes[start+2..]) as usize,
+                    u16le(&bytes[start+12..]) as usize, u16le(&bytes[start+14..]) as usize));
+            }
+            b"data" => data = Some(&bytes[start..stop]),
+            _ => {}
+        }
+        offset = stop.checked_add(size % 2).ok_or("invalid WAV length")?;
+    }
+    let (encoding, channels, align, bits) = format.ok_or("missing WAV format")?;
+    let data = data.ok_or("missing WAV samples")?;
+    if channels == 0 || !matches!((encoding, bits), (1, 8 | 16 | 24 | 32) | (3, 32 | 64))
+        || align != channels.checked_mul(bits / 8).ok_or("invalid WAV channels")? {
+        return Err("unsupported WAV sample format".into());
+    }
+    if data.len() % align != 0 { return Err("incomplete WAV frame".into()); }
+    let samples = data.len() / (bits / 8);
+    if samples > 16_000_000 { return Err("WAV exceeds maximum sample count".into()); }
+    let values = data.chunks_exact(bits / 8).map(|b| match (encoding, bits) {
+        (1, 8) => (b[0] as f64 - 128.0) / 128.0,
+        (1, 16) => i16::from_le_bytes(b.try_into().unwrap()) as f64 / 32768.0,
+        (1, 24) => ((i32::from_le_bytes([0, b[0], b[1], b[2]]) >> 8) as f64) / 8388608.0,
+        (1, 32) => i32::from_le_bytes(b.try_into().unwrap()) as f64 / 2147483648.0,
+        (3, 32) => f32::from_le_bytes(b.try_into().unwrap()) as f64,
+        (3, 64) => f64::from_le_bytes(b.try_into().unwrap()),
+        _ => unreachable!(),
+    }).collect::<Vec<_>>();
+    if values.iter().any(|v| !v.is_finite()) { return Err("nonfinite WAV sample".into()); }
+    Ok(Value::Mat(Matrix::real(data.len() / align, channels, values, NODIM)))
+}
+
+#[cfg(test)]
+mod p1_tests {
+    use super::*;
+
+    #[test]
+    fn relative_readers_and_pnm_formats() {
+        let dir = std::env::temp_dir().join(format!("calcnote-p1-{}", std::process::id()));
+        fs::create_dir_all(dir.join("Pixels")).unwrap();
+        let mut env = Env::standard();
+        env.base_dir = Some(dir.clone());
+        let fixtures: &[(&str, &[u8])] = &[
+            ("a.pgm", b"P2\n# comment\n2 1\n255\n0 255\n"),
+            ("b.pgm", b"P5\n2 1\n255\n\x00\xff"),
+            ("a.ppm", b"P3\n2 1\n255\n0 0 0 255 255 255\n"),
+            ("b.ppm", b"P6\n2 1\n255\n\x00\x00\x00\xff\xff\xff"),
+            ("a.pbm", b"P1\n2 1\n1 0\n"),
+            ("b.pbm", b"P4\n2 1\n\x80"),
+        ];
+        for (file, bytes) in fixtures {
+            fs::write(dir.join("Pixels").join(file), bytes).unwrap();
+            for reader in ["READ_IMAGE", "READBMP", "READRGB"] {
+                let value = call(reader, &[Value::Str(format!("pixels\\{file}"))], &env).unwrap();
+                assert_eq!(&value.to_vec()[..2], &[0., 255.], "{reader} {file}");
+            }
+        }
+        fs::write(dir.join("Table.PRN"), "1 2\n3 4\n").unwrap();
+        assert_eq!(call("READPRN", &[Value::Str("table.prn".into())], &env).unwrap().to_vec(), vec![1.,2.,3.,4.]);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn wav_pcm_stereo_and_truncation() {
+        let path = std::env::temp_dir().join(format!("calcnote-p1-{}.wav", std::process::id()));
+        let mut bytes = b"RIFF".to_vec();
+        bytes.extend(44u32.to_le_bytes());
+        bytes.extend(b"WAVEfmt ");
+        bytes.extend(16u32.to_le_bytes());
+        bytes.extend(1u16.to_le_bytes());
+        bytes.extend(2u16.to_le_bytes());
+        bytes.extend(8000u32.to_le_bytes());
+        bytes.extend(32000u32.to_le_bytes());
+        bytes.extend(4u16.to_le_bytes());
+        bytes.extend(16u16.to_le_bytes());
+        bytes.extend(b"data");
+        bytes.extend(8u32.to_le_bytes());
+        for sample in [-32768i16, 0, 16384, 32767] { bytes.extend(sample.to_le_bytes()); }
+        fs::write(&path, &bytes).unwrap();
+        let mut env = Env::standard();
+        env.base_dir = path.parent().map(Path::to_owned);
+        let value = call("READWAV", &[Value::Str(path.file_name().unwrap().to_string_lossy().into())], &env).unwrap();
+        let Value::Mat(m) = value else { panic!() };
+        assert_eq!((m.rows, m.cols), (2, 2));
+        assert_eq!(m.real_data(), vec![-1., 0., 0.5, 32767. / 32768.]);
+        bytes.pop();
+        fs::write(&path, bytes).unwrap();
+        assert!(read_wav(&path).is_err());
         fs::remove_file(path).unwrap();
     }
 }

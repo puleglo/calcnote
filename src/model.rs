@@ -1032,6 +1032,7 @@ pub(crate) fn plot_data(spec: &PlotSpec, env: &Env) -> PlotData {
 }
 
 fn eval_index_define(name: &str, indices: &[Expr], expr: &Expr, env: &mut Env) -> Result<Value, String> {
+    // Shared range binding also covers compound indices and program assignments.
     math::assign_index(name, indices, expr, env)
 }
 
@@ -1415,6 +1416,36 @@ mod tests {
         let pts = &pdata.series[0].1;
         assert!(pts.iter().any(|[_, y]| y.is_finite() && *y > 0.0));
         assert!(pts.iter().any(|[_, y]| y.is_nan()));
+    }
+
+    #[test]
+    fn matrix_column_range_respects_origin() {
+        let mut sheet = Sheet::default();
+        for (i, text) in ["ORIGIN := 1", "M := [10, 20; 30, 40]", "j := 1..2"].iter().enumerate() {
+            sheet.add(Kind::Math, 0.0, i as f32 * 30.0, text);
+        }
+        let q = sheet.add(Kind::Math, 0.0, 100.0, "M[2, j] =");
+        let calc = calculate(&sheet);
+        assert!(calc.results[&q].error.is_none(), "{:?}", calc.results[&q].error);
+        assert_eq!(calc.results[&q].shown.as_ref().unwrap().value.to_vec(), vec![30., 40.]);
+    }
+
+    #[test]
+    fn compound_range_indices() {
+        let mut sheet = Sheet::default();
+        for (i, text) in ["k := 0..2", "delay := 2", "x1 := [10; 20; 30]",
+            "x1d[k + delay] := x1[k]", "j := 1..2", "M[k + 1, j - 1] := x1[k] + j",
+            "D[k, k] := k + 1"].iter().enumerate() {
+            sheet.add(Kind::Math, 0.0, i as f32 * 30.0, text);
+        }
+        let q = sheet.add(Kind::Math, 0.0, 300.0, "x1d =");
+        let m = sheet.add(Kind::Math, 0.0, 330.0, "M[3, 1] =");
+        let d = sheet.add(Kind::Math, 0.0, 360.0, "D[1, 0] =");
+        let calc = calculate(&sheet);
+        for result in calc.results.values() { assert!(result.error.is_none(), "{:?}", result.error); }
+        assert_eq!(calc.results[&q].shown.as_ref().unwrap().value.to_vec(), vec![0., 0., 10., 20., 30.]);
+        assert_eq!(calc.results[&m].shown.as_ref().unwrap().value.scalar().unwrap(), 32.);
+        assert_eq!(calc.results[&d].shown.as_ref().unwrap().value.scalar().unwrap(), 0.);
     }
 
     #[test]

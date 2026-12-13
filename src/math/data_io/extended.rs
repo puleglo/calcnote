@@ -157,8 +157,8 @@ fn read_pixels(path: &Path, rgb: bool) -> Result<Value, String> {
         .map_err(io_err)?
         .with_guessed_format()
         .map_err(io_err)?;
-    if !rgb && reader.format() != Some(ImageFormat::Bmp) {
-        return Err("expected a BMP image".into());
+    if !rgb && !matches!(reader.format(), Some(ImageFormat::Bmp | ImageFormat::Pnm)) {
+        return Err("expected a BMP or PNM image".into());
     }
     let image = reader.decode().map_err(io_err)?;
     let (w, h) = (image.width() as usize, image.height() as usize);

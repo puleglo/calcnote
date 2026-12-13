@@ -1959,46 +1959,42 @@ pub fn eval(e: &Expr, env: &Env) -> Result<Value, String> {
                     m
                 }
             };
+            if idx.is_empty() || idx.len() > 2 { return Err("only 1D and 2D indexing is supported".into()); }
             let origin = env.origin().round() as i64;
-            let i0 = eval(&idx[0], env)?;
-            if !is_dimless(&i0.dims()) {
+            let row = eval(&idx[0], env)?;
+            let col = idx.get(1).map(|e| eval(e, env)).transpose()?;
+            if !is_dimless(&row.dims()) || col.as_ref().is_some_and(|v| !is_dimless(&v.dims())) {
                 return Err("an index must not have units".into());
             }
-            let col_raw = if idx.len() == 2 {
-                Some(eval(&idx[1], env)?.plain_scalar("an index")?.round() as i64)
-            } else {
-                None
+            let rows = row.real_vec()?;
+            let cols = col.as_ref().map(Value::real_vec).transpose()?.unwrap_or_else(|| vec![origin as f64]);
+            let flat = col.is_none() && (m.rows == 1 || m.cols == 1);
+            let checked = |raw: f64, limit: usize| -> Result<usize, String> {
+                if !raw.is_finite() { return Err("an index must be finite".into()); }
+                let offset = raw.round() - origin as f64;
+                if offset < 0.0 { return Err(format!("index {raw} is below ORIGIN ({origin})")); }
+                if offset >= limit as f64 { return Err(format!("index {raw} is outside the matrix or vector")); }
+                Ok(offset as usize)
             };
-            let flat = col_raw.is_none() && (m.cols == 1 || m.rows == 1);
-            let mut out = vec![];
-            for i in i0.real_vec()? {
-                let r_raw = i.round() as i64;
-                let r = r_raw - origin;
-                if flat {
-                    if r < 0 {
-                        return Err(format!("index {r_raw} is below ORIGIN ({origin})"));
-                    }
-                    if r as usize >= m.len() {
-                        return Err(format!("index {r_raw} is outside the vector"));
-                    }
-                    out.push(m.at(r as usize));
-                } else {
-                    let c_raw = col_raw.unwrap_or(origin);
-                    let c = c_raw - origin;
-                    if r < 0 || c < 0 {
-                        return Err(format!("index ({r_raw}, {c_raw}) is below ORIGIN ({origin})"));
-                    }
-                    if r as usize >= m.rows || c as usize >= m.cols {
-                        return Err(format!("index ({r_raw}, {c_raw}) is outside the matrix"));
-                    }
-                    out.push(m.at(r as usize * m.cols + c as usize));
+            if rows.len().saturating_mul(cols.len()) > 250_000 {
+                return Err("indexed result exceeds maximum size (250,000 elements)".into());
+            }
+            let mut out = Vec::new();
+            for &r in &rows {
+                for &c in &cols {
+                    let offset = if flat { checked(r, m.len())? } else {
+                        checked(r, m.rows)? * m.cols + checked(c, m.cols)?
+                    };
+                    out.push(m.at(offset));
                 }
             }
-            Ok(match i0 {
-                Value::Mat(rm) => Value::Mat(Matrix::from_complex(rm.rows, rm.cols, out, m.dims, rm.range)),
+            Ok(match (&row, &col) {
+                (_, Some(Value::Mat(_))) => Value::Mat(Matrix::from_complex(rows.len(), cols.len(), out, m.dims, false)),
+                (Value::Mat(rm), _) => Value::Mat(Matrix::from_complex(rm.rows, rm.cols, out, m.dims, rm.range)),
                 _ => Value::from_complex(out[0], m.dims),
             })
         }
+
         Expr::Call(name, args) => call(name, args, env),
         Expr::Program(stmts) => eval_program(stmts, env),
     }
@@ -2187,6 +2183,49 @@ fn column_target(args: &[Expr]) -> Result<(String, Vec<Expr>), String> {
 }
 
 pub fn assign_index(name: &str, indices: &[Expr], expr: &Expr, env: &mut Env) -> Result<Value, String> {
+    // Bind each distinct range variable once, even when it occurs in both indices.
+    fn ranges(e: &Expr, env: &Env, out: &mut Vec<(String, Value)>) {
+        match e {
+            Expr::Var(n) => {
+                if let Some(Binding::Val(Value::Mat(m))) = env.get_var(n) {
+                    if m.range && !out.iter().any(|(name, _)| name == n) {
+                        out.push((n.clone(), Value::Mat(m.clone())));
+                    }
+                }
+            }
+            Expr::Neg(a) | Expr::Fact(a) | Expr::Paren(a) | Expr::Abs(a) => ranges(a, env, out),
+            Expr::Bin(_, a, b) | Expr::ImplMul(a, b) | Expr::Pow(a, b) | Expr::Cmp(_, a, b) => {
+                ranges(a, env, out); ranges(b, env, out);
+            }
+            Expr::Call(_, args) => { for a in args { ranges(a, env, out); } }
+            Expr::Index(a, args) => { ranges(a, env, out); for a in args { ranges(a, env, out); } }
+            Expr::Matrix(rows) => { for a in rows.iter().flatten() { ranges(a, env, out); } }
+            Expr::Range(a, b, c) => { ranges(a, env, out); if let Some(b) = b { ranges(b, env, out); } ranges(c, env, out); }
+            _ => {}
+        }
+    }
+    let mut bindings = Vec::new();
+    for index in indices { ranges(index, env, &mut bindings); }
+    if !bindings.is_empty() {
+        fn step(name: &str, indices: &[Expr], expr: &Expr, env: &mut Env,
+                bindings: &[(String, Value)]) -> Result<Value, String> {
+            let Some(((var, value), rest)) = bindings.split_first() else {
+                return assign_index(name, indices, expr, env);
+            };
+            let mut last = None;
+            for x in value.real_vec()? {
+                env.vars.insert(var.clone(), Binding::Val(Value::Num(x, value.dims())));
+                last = Some(step(name, indices, expr, env, rest)?);
+            }
+            last.ok_or_else(|| "assignment requires a nonempty index".into())
+        }
+        // Transactional: neither range bindings nor partial writes escape on failure.
+        let mut local = env.clone();
+        let result = step(name, indices, expr, &mut local, &bindings)?;
+        if let Some(value) = local.vars.get(name) { env.vars.insert(name.to_owned(), value.clone()); }
+        return Ok(result);
+    }
+
     if let [Expr::Call(tag, args)] = indices {
         if tag == "__column_target" {
             let raw = eval(&args[0], env)?.plain_scalar("column index")? - env.origin();

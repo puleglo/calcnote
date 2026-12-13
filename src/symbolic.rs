@@ -261,7 +261,7 @@ fn depends(e: &Expr, x: &str) -> bool {
 pub(crate) fn can_define_symbolically(e: &Expr) -> bool {
     !matches!(e, Expr::Program(_))
         && !matches!(e, Expr::Call(name, _) if matches!(name.as_str(),
-            "READCSV" | "READPRN" | "READFILE" | "READ_IMAGE" | "WRITECSV" | "WRITEPRN" | "APPENDPRN"
+            "READWAV" | "READCSV" | "READPRN" | "READFILE" | "READ_IMAGE" | "WRITECSV" | "WRITEPRN" | "APPENDPRN"
             | "Find" | "Minerr" | "Odesolve" | "odesolve" | "Seed" | "rnd"))
         && children(e).into_iter().all(can_define_symbolically)
 }
