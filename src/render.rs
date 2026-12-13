@@ -170,7 +170,40 @@ pub fn expr_box(e: &Expr) -> MB {
             }
             MB::Sub(bx(expr_box(b)), bx(row(parts)))
         }
-        Expr::Matrix(rows) => MB::Mat(rows.iter().map(|r| r.iter().map(expr_box).collect()).collect(), false),
+        Expr::Matrix(rows) => {
+            let row_count = rows.len();
+            let col_count = rows.iter().map(|r| r.len()).max().unwrap_or(0);
+            if row_count <= 8 && col_count <= 8 {
+                MB::Mat(rows.iter().map(|r| r.iter().map(expr_box).collect()).collect(), false)
+            } else {
+                const MAX_R: usize = 5;
+                const MAX_C: usize = 5;
+                let show_r = row_count.min(MAX_R);
+                let show_c = col_count.min(MAX_C);
+                let mut vis: Vec<Vec<MB>> = Vec::with_capacity(show_r + 1);
+                for r in &rows[..show_r] {
+                    let mut line: Vec<MB> = (0..show_c)
+                        .map(|c| r.get(c).map(expr_box).unwrap_or_else(|| t("", Tone::Num)))
+                        .collect();
+                    if col_count > MAX_C {
+                        line.push(t("⋯", Tone::Op));
+                    }
+                    vis.push(line);
+                }
+                if row_count > MAX_R {
+                    let mut ell: Vec<MB> = (0..show_c).map(|_| t("⋮", Tone::Op)).collect();
+                    if col_count > MAX_C {
+                        ell.push(t("⋱", Tone::Op));
+                    }
+                    vis.push(ell);
+                }
+                row(vec![
+                    MB::Mat(vis, true),
+                    MB::Gap(5.0),
+                    t(format!("{row_count}×{col_count}"), Tone::Op),
+                ])
+            }
+        }
         Expr::Range(a, s, b) => {
             let mut v = vec![expr_box(a)];
             if let Some(s) = s {
@@ -390,7 +423,46 @@ pub fn result_box(s: &Shown, decimals: usize) -> MB {
         Value::Num(x, _) => number_box(*x, decimals),
         Value::Complex(re, im, _) => t(math::fmt_complex(*re, *im, decimals), Tone::Num),
         Value::Str(s) => t(math::quote_string(s), Tone::Num),
-        Value::StrMat {..} => t(s.value.string_matrix_text(), Tone::Num),
+        Value::StrMat { rows: r_cnt, cols: c_cnt, data } => {
+            const MAX_R: usize = 10;
+            const MAX_C: usize = 10;
+            let show_r = (*r_cnt).min(MAX_R);
+            let show_c = (*c_cnt).min(MAX_C);
+            let mut vis: Vec<Vec<MB>> = Vec::with_capacity(show_r + 1);
+            for r in 0..show_r {
+                let mut line: Vec<MB> = Vec::with_capacity(show_c + 1);
+                for c in 0..show_c {
+                    let cell = data.get(r * *c_cnt + c).map(|v| match v {
+                        Value::Num(x, _) => number_box(*x, decimals),
+                        Value::Complex(re, im, _) => t(math::fmt_complex(*re, *im, decimals), Tone::Num),
+                        Value::Str(st) => {
+                            let q = math::quote_string(st);
+                            if q.chars().count() > 24 {
+                                let short: String = q.chars().take(21).collect();
+                                t(format!("{short}...\""), Tone::Num)
+                            } else {
+                                t(q, Tone::Num)
+                            }
+                        }
+                        Value::Mat(m) => t(format!("[{}×{}]", m.rows, m.cols), Tone::Result),
+                        Value::StrMat { rows: mr, cols: mc, .. } => t(format!("[{mr}×{mc}]"), Tone::Result),
+                    }).unwrap_or_else(|| t("", Tone::Num));
+                    line.push(cell);
+                }
+                if *c_cnt > MAX_C {
+                    line.push(t("⋯", Tone::Result));
+                }
+                vis.push(line);
+            }
+            if *r_cnt > MAX_R {
+                let mut ell: Vec<MB> = (0..show_c).map(|_| t("⋮", Tone::Result)).collect();
+                if *c_cnt > MAX_C {
+                    ell.push(t("⋱", Tone::Result));
+                }
+                vis.push(ell);
+            }
+            MB::Mat(vis, true)
+        }
         Value::Mat(m) => {
             let max_rows = 14;
             let max_cols = 14;
