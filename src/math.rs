@@ -2481,6 +2481,22 @@ fn with_var(env: &Env, name: &str, v: Value) -> Env {
 /// Calls that bind a variable: sums, products, integrals, derivatives, roots and `if`.
 fn special(name: &str, args: &[Expr], env: &Env) -> Option<Result<Value, String>> {
     let r = match name {
+        "funconv" => (|| {
+            if args.len() != 2 { return Err("funconv expects M,f".into()); }
+            let Value::Mat(m) = eval(&args[0],env)? else { return Err("funconv expects matrix".into()); };
+            let fname = unwrap_var_name(&args[1]).ok_or("funconv expects function name")?;
+            let f = env.get_func(fname).ok_or("undefined convolution function")?;
+            if !(1..=2).contains(&f.params.len()) { return Err("kernel must take r or i,j".into()); }
+            let mut kernel = Vec::new();
+            for i in 0..m.rows { for j in 0..m.cols {
+                let norm = ((m.rows/2) as f64).hypot((m.cols/2) as f64).max(1.);
+                let y = i.min(m.rows-i) as f64 / norm;
+                let x = j.min(m.cols-j) as f64 / norm;
+                let values = if f.params.len()==1 { vec![Value::num(x.hypot(y))] } else { vec![Value::num(y),Value::num(x)] };
+                kernel.push(sample_user_function(fname,&values,env)?.plain_scalar("kernel")?);
+            }}
+            improc::call("matconv", &[Value::Mat(m.clone()),Value::Mat(Matrix::real(m.rows,m.cols,kernel,NODIM))]).unwrap()
+        })(),
         "sum" | "prod" | "Σ" | "Π" if args.len() == 4 || (args.len() == 2 && matches!(args[1], Expr::Var(_))) => {
             (|| {
                 let var = bound_var(&args[1])?;
@@ -5728,14 +5744,20 @@ mod tests {
             r#"READ_IMAGE("pixels.png") ="#,
             r#"READ_IMAGE("pixels.bmp") ="#,
             r#"READ_IMAGE("pixels.jpg") ="#,
+            r#"READ_IMAGE("pixels.gif") ="#,
+            r#"READ_IMAGE("pixels.tga") ="#,
+            r#"READ_IMAGE("pixels.tif") ="#,
+            r#"READRGB("pixels.gif") ="#,
+            r#"READRGB("pixels.tga") ="#,
+            r#"READRGB("pixels.tif") ="#,
         ];
         let ids: Vec<_> = definitions.iter().enumerate().map(|(i, src)| {
             sheet.add(Kind::Math, 20.0, i as f32 * 32.0, src)
         }).collect();
         fs::write(base.join("header.csv"), "\u{feff}\"alpha\";\"beta\"\r\n1;2\r\n3;4\r\n").unwrap();
         let image = image::GrayImage::from_raw(2, 2, vec![0, 64, 128, 255]).unwrap();
-        for ext in ["png", "bmp", "jpg"] {
-            image.save(base.join(format!("pixels.{ext}"))).unwrap();
+        for ext in ["png", "bmp", "jpg", "gif", "tga", "tif"] {
+            image::DynamicImage::ImageLuma8(image.clone()).to_rgb8().save(base.join(format!("pixels.{ext}"))).unwrap();
         }
         let calc = calculate_in_dir(&sheet, Some(base.clone()));
         let values: Vec<_> = ids.iter().enumerate().map(|(i, id)| {
@@ -5750,11 +5772,31 @@ mod tests {
         assert_eq!(values[7], [1.0, 3.0]);
         assert_eq!(values[8], [0.0, 64.0, 128.0, 255.0]);
         assert_eq!(values[9], values[8]);
+        for i in 11..14 { assert_eq!(values[i], values[8]); }
+        for i in 14..17 { assert_eq!(values[i].len(),12); }
         assert_eq!(values[10].len(), 4);
         assert!(values[10].iter().all(|x| (0.0..=255.0).contains(x)));
 
         let absolute = quote_string(&base.join("roundtrip.csv").to_string_lossy());
         assert_eq!(run(&[&format!("READFILE({absolute}, \"csv\")")]).to_vec(), values[1]);
+    }
+
+    #[test]
+    fn p3a_image_and_signal_dispatch() {
+        let env=Env::standard();
+        let calc=|s:&str|eval(&parse_expr(s).unwrap(),&env).unwrap();
+        assert_eq!(calc("mask([1,2;3,4],[1,0;0,-1])").to_vec(),vec![1.,0.,0.,4.]);
+        assert_eq!(calc("mag([3+4i, -2; 0, 5i])").to_vec(),vec![5.,2.,0.,5.]);
+        assert_eq!(calc("mag(3+4i)").scalar().unwrap(),5.);
+        assert!(eval(&parse_expr("mask([1,2],[1])").unwrap(),&env).is_err());
+        for method in ["wigner","marghill","stft"] {
+            let Value::Mat(m)=calc(&format!("timefreq([1;1;1;1;1;1;1;1], \"{method}\",4,2)")) else { panic!() };
+            assert_eq!(m.rows,4);
+        }
+        let mut env=env;
+        env.funcs.insert("identity_kernel".into(),Arc::new(UserFunc::new_named("identity_kernel".into(),vec!["r".into()],parse_expr("1").unwrap(),&env)));
+        let v=eval(&parse_expr("funconv([1,2;3,4],identity_kernel)").unwrap(),&env).unwrap();
+        for (a,b) in v.to_vec().iter().zip([1.,2.,3.,4.]) {assert!((a-b).abs()<1e-10);}
     }
 
     #[test]

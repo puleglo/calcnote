@@ -259,6 +259,27 @@ fn subst(p: &[Z], u: &[Z], v: &[Z], degree: usize) -> Vec<Z> {
     r
 }
 pub(super) fn call(name: &str, v: &[Value]) -> Option<R> {
+    if name == "mag" {
+        return Some((|| {
+            let [x] = v else {
+                return err("mag expects one argument");
+            };
+            Ok(match x {
+                Value::Mat(m) => Value::Mat(Matrix::real(
+                    m.rows,
+                    m.cols,
+                    m.complex_values().map(|z| z.abs()).collect(),
+                    m.dims,
+                )),
+                Value::Complex(r, i, d) => Value::Num(r.hypot(*i), *d),
+                Value::Num(x, d) => Value::Num(x.abs(), *d),
+                _ => return err("mag expects numeric data"),
+            })
+        })());
+    }
+    if name == "timefreq" {
+        return Some(timefreq(v));
+    }
     let arity = match name {
         "hanning" | "hamming" | "blackman" | "bartlett" | "nuttall" | "triangular" | "taprect"
         | "butter" | "whiten" | "gaussn" | "recenter" | "dht" | "idht" | "ccepstrum" => (1, 1),
@@ -960,4 +981,58 @@ mod tests {
         close(b[0].re, 1.);
         assert!(b[1].re < -0.9);
     }
+}
+
+// Time-lag distributions: frequency rows, sampled-time columns.
+fn timefreq(v: &[Value]) -> R {
+    if !(4..=5).contains(&v.len()) {
+        return err("timefreq expects signal,method,bins,step[,parameter]");
+    }
+    let x = vec(&v[0])?;
+    let Value::Str(method) = &v[1] else {
+        return err("timefreq method must be a string");
+    };
+    let n = count(&v[2])?;
+    let step = count(&v[3])?;
+    if method == "stft" {
+        return call("stft", &[v[0].clone(), v[2].clone(), v[3].clone()]).unwrap();
+    }
+    if !matches!(method.as_str(), "wigner" | "marghill") {
+        return err("unsupported timefreq method (supported: wigner, marghill, stft)");
+    }
+    let frames = x.len().div_ceil(step);
+    if n.checked_mul(frames).is_none_or(|s| s > 1_000_000) {
+        return err("timefreq too large");
+    }
+    let mut data = vec![Z::default(); n * frames];
+    for t in 0..frames {
+        let center = (t * step) as isize;
+        let sample = |i: isize| {
+            if i < 0 {
+                Z::default()
+            } else {
+                x.get(i as usize).copied().unwrap_or_default()
+            }
+        };
+        let mut lag = vec![Z::default(); n];
+        for k in 0..n {
+            let l = if k <= n / 2 {
+                k as isize
+            } else {
+                k as isize - n as isize
+            };
+            lag[k] = if method == "wigner" {
+                sample(center + l) * sample(center - l).conj()
+            } else {
+                (sample(center) * sample(center - l).conj()
+                    + sample(center + l) * sample(center).conj())
+                    * 0.5
+            };
+        }
+        fft(&mut lag, false);
+        for k in 0..n {
+            data[k * frames + t] = Z::new(lag[k].re, 0.);
+        }
+    }
+    Ok(array(n, frames, data))
 }

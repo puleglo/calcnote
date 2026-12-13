@@ -173,7 +173,7 @@ fn otsu(a: &Mat<f64>) -> f64 {
     }
 }
 pub(super) fn call(name: &str, args: &[Value]) -> Option<R> {
-    if !NAMES.contains(&name) {
+    if name != "mask" && !NAMES.contains(&name) {
         return None;
     }
     Some(run(name, args))
@@ -188,7 +188,7 @@ fn run(name: &str, args: &[Value]) -> R {
         | "wiener2d" | "quantfilt" | "open" | "close" | "concomp" => 3,
         "imhist" | "imhist2" | "binarize" | "threshold" | "levelmap" | "imquant" | "imquant2"
         | "blend" | "and" | "or" | "relerror" | "imsnr" | "rotate" | "warp" | "gray_to_rgb"
-        | "convol2d" | "convolve3" | "convolve5" | "matconv" | "gaussconv" | "erode4"
+        | "mask" | "convol2d" | "convolve3" | "convolve5" | "matconv" | "gaussconv" | "erode4"
         | "erode8" | "dilate4" | "dilate8" | "gray_open" | "gray_close" | "distform" | "thin"
         | "skeleton2" | "cnvxhull" => 2,
         _ => 1,
@@ -208,6 +208,27 @@ fn run(name: &str, args: &[Value]) -> R {
                 m.rows, m.cols, values, m.dims, false,
             )));
         }
+    }
+    if name == "mask" {
+        let [Value::Mat(m), Value::Mat(k)] = args else {
+            return Err("mask expects two matrices".into());
+        };
+        if (m.rows, m.cols) != (k.rows, k.cols) {
+            return Err("mask shapes must match".into());
+        }
+        return Ok(Value::Mat(Matrix::from_complex(
+            m.rows,
+            m.cols,
+            m.complex_values().zip(k.complex_values()).map(|(x, k)| {
+                if k.re != 0. || k.im != 0. {
+                    x
+                } else {
+                    super::Complex::new(0., 0.)
+                }
+            }),
+            m.dims,
+            false,
+        )));
     }
     let a = image(args.first().ok_or("missing image")?)?;
     let (r, c) = (a.nrows(), a.ncols());

@@ -16,10 +16,11 @@ fn transform(name: &str, values: &[Value]) -> Result<Value, String> {
     let [Value::Mat(m)] = values else {
         return Err(format!("{name} expects one vector"));
     };
-    if m.is_empty() || (m.rows != 1 && m.cols != 1) {
+    if m.is_empty() {
         return Err(format!("{name} expects a nonempty vector"));
     }
-    let half_spectrum = matches!(name, "fft" | "ifft" | "FFT" | "IFFT");
+    let matrix = m.rows > 1 && m.cols > 1;
+    let half_spectrum = !matrix && matches!(name, "fft" | "ifft" | "FFT" | "IFFT");
     let inverse = matches!(name, "icfft" | "ICFFT" | "ifft" | "IFFT");
     let engineering = name.as_bytes()[0].is_ascii_uppercase();
     let mut data: Vec<Complex> = m.complex_values().collect();
@@ -43,26 +44,67 @@ fn transform(name: &str, values: &[Value]) -> Result<Value, String> {
         return Err(format!("{name} requires real input of power-of-two length"));
     }
 
-    let n = if half_spectrum && inverse { (2 * (data.len() - 1)).max(1) } else { data.len() };
-    let direction = if inverse == engineering { FftDirection::Inverse } else { FftDirection::Forward };
+    let n = if half_spectrum && inverse {
+        (2 * (data.len() - 1)).max(1)
+    } else {
+        data.len()
+    };
+    let direction = if inverse == engineering {
+        FftDirection::Inverse
+    } else {
+        FftDirection::Forward
+    };
     let mut fft_data: Vec<Complex64> = data.iter().map(|z| Complex64::new(z.re, z.im)).collect();
     if half_spectrum {
         let mut planner = realfft::RealFftPlanner::<f64>::new();
         if inverse {
-            if !engineering { for z in &mut fft_data { *z = z.conj(); } }
+            if !engineering {
+                for z in &mut fft_data {
+                    *z = z.conj();
+                }
+            }
             let mut output = vec![0.0; n];
-            planner.plan_fft_inverse(n).process(&mut fft_data, &mut output).map_err(|e| e.to_string())?;
+            planner
+                .plan_fft_inverse(n)
+                .process(&mut fft_data, &mut output)
+                .map_err(|e| e.to_string())?;
             fft_data = output.into_iter().map(|x| Complex64::new(x, 0.0)).collect();
         } else {
             let mut input = m.real_data().clone();
             fft_data = vec![Complex64::default(); n / 2 + 1];
-            planner.plan_fft_forward(n).process(&mut input, &mut fft_data).map_err(|e| e.to_string())?;
-            if !engineering { for z in &mut fft_data { *z = z.conj(); } }
+            planner
+                .plan_fft_forward(n)
+                .process(&mut input, &mut fft_data)
+                .map_err(|e| e.to_string())?;
+            if !engineering {
+                for z in &mut fft_data {
+                    *z = z.conj();
+                }
+            }
         }
     } else {
-        FftPlanner::<f64>::new().plan_fft(n, direction).process(&mut fft_data);
+        let mut planner = FftPlanner::<f64>::new();
+        if matrix {
+            let row = planner.plan_fft(m.cols, direction);
+            for x in fft_data.chunks_mut(m.cols) {
+                row.process(x);
+            }
+            let col = planner.plan_fft(m.rows, direction);
+            for j in 0..m.cols {
+                let mut x: Vec<_> = (0..m.rows).map(|i| fft_data[i * m.cols + j]).collect();
+                col.process(&mut x);
+                for i in 0..m.rows {
+                    fft_data[i * m.cols + j] = x[i];
+                }
+            }
+        } else {
+            planner.plan_fft(n, direction).process(&mut fft_data);
+        }
     }
-    data = fft_data.into_iter().map(|z| Complex::new(z.re, z.im)).collect();
+    data = fft_data
+        .into_iter()
+        .map(|z| Complex::new(z.re, z.im))
+        .collect();
     let scale = if engineering {
         if inverse { 1.0 } else { 1.0 / n as f64 }
     } else {
@@ -73,7 +115,9 @@ fn transform(name: &str, values: &[Value]) -> Result<Value, String> {
         data[0].im = 0.0;
         data[n / 2].im = 0.0;
     }
-    let (rows, cols) = if m.rows == 1 && m.cols > 1 {
+    let (rows, cols) = if matrix {
+        (m.rows, m.cols)
+    } else if m.rows == 1 && m.cols > 1 {
         (1, data.len())
     } else {
         (data.len(), 1)
@@ -96,6 +140,8 @@ mod tests {
         let env = Env::standard();
         let calc = |source: &str| eval(&parse_expr(source).unwrap(), &env).unwrap();
         for (inverse, forward, signal) in [
+            ("icfft", "cfft", "[1,2i,3;4,5,6]"),
+            ("ICFFT", "CFFT", "[1,2;3,4]"),
             ("icfft", "cfft", "[1; 2i; -3; 4; 5-1i]"),
             ("ICFFT", "CFFT", "[1; 2i; -3; 4; 5-1i]"),
             ("ifft", "fft", "[1; -2; 3; 4]"),
