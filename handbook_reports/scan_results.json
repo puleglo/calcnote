@@ -1,0 +1,525 @@
+{
+  "vault": "C:\\Users\\andrei\\Calcnote Vault\\Handbook",
+  "binary": "C:\\Users\\andrei\\Documents\\Craft Anything\\mathcad-2\\calcnote-math-exp\\target\\release\\calcnote-mcp.exe",
+  "overall": {
+    "total_files": 261,
+    "clean_files": 65,
+    "error_files": 194,
+    "load_error_files": 0,
+    "timeout_files": 1,
+    "crash_files": 1,
+    "total_regions": 14021,
+    "total_errors": 2622
+  },
+  "packs": {
+    "datapack": {
+      "total_files": 67,
+      "clean_files": 13,
+      "error_files": 53,
+      "load_error_files": 0,
+      "timeout_files": 0,
+      "crash_files": 1,
+      "total_regions": 4533,
+      "total_errors": 1081,
+      "total_calc_ms": 453.57
+    },
+    "improc": {
+      "total_files": 99,
+      "clean_files": 28,
+      "error_files": 70,
+      "load_error_files": 0,
+      "timeout_files": 1,
+      "crash_files": 0,
+      "total_regions": 4250,
+      "total_errors": 686,
+      "total_calc_ms": 3983.14
+    },
+    "signal": {
+      "total_files": 48,
+      "clean_files": 8,
+      "error_files": 40,
+      "load_error_files": 0,
+      "timeout_files": 0,
+      "crash_files": 0,
+      "total_regions": 2672,
+      "total_errors": 376,
+      "total_calc_ms": 515.09
+    },
+    "wavelets": {
+      "total_files": 47,
+      "clean_files": 16,
+      "error_files": 31,
+      "load_error_files": 0,
+      "timeout_files": 0,
+      "crash_files": 0,
+      "total_regions": 2566,
+      "total_errors": 479,
+      "total_calc_ms": 1724.31
+    }
+  },
+  "top_errors": [
+    {
+      "error": "expected ')'",
+      "regions": 250,
+      "files": 57
+    },
+    {
+      "error": "w is not defined",
+      "regions": 49,
+      "files": 13
+    },
+    {
+      "error": "vx is not defined",
+      "regions": 43,
+      "files": 6
+    },
+    {
+      "error": "M is not defined",
+      "regions": 35,
+      "files": 16
+    },
+    {
+      "error": "y is not defined",
+      "regions": 35,
+      "files": 10
+    },
+    {
+      "error": "only vectors and matrices can be indexed",
+      "regions": 35,
+      "files": 15
+    },
+    {
+      "error": "filter is not defined",
+      "regions": 30,
+      "files": 11
+    },
+    {
+      "error": "DATA is not defined",
+      "regions": 26,
+      "files": 3
+    },
+    {
+      "error": "i is not defined",
+      "regions": 25,
+      "files": 14
+    },
+    {
+      "error": "daublet is not a known function",
+      "regions": 25,
+      "files": 15
+    },
+    {
+      "error": "b is not defined",
+      "regions": 23,
+      "files": 7
+    },
+    {
+      "error": "expected a number, got a matrix",
+      "regions": 21,
+      "files": 11
+    },
+    {
+      "error": "M1 is not defined",
+      "regions": 21,
+      "files": 7
+    },
+    {
+      "error": "basis is not defined",
+      "regions": 19,
+      "files": 2
+    },
+    {
+      "error": "X is not defined",
+      "regions": 18,
+      "files": 7
+    },
+    {
+      "error": "left side of := must be a name or f(x)",
+      "regions": 15,
+      "files": 8
+    },
+    {
+      "error": "Q is not defined",
+      "regions": 15,
+      "files": 6
+    },
+    {
+      "error": "R is not defined",
+      "regions": 14,
+      "files": 6
+    },
+    {
+      "error": "wavebs is not a known function",
+      "regions": 14,
+      "files": 6
+    },
+    {
+      "error": "Bspline is not a known function",
+      "regions": 14,
+      "files": 8
+    },
+    {
+      "error": "r is not defined",
+      "regions": 13,
+      "files": 5
+    },
+    {
+      "error": "x is not defined",
+      "regions": 13,
+      "files": 6
+    },
+    {
+      "error": "Nout is not defined",
+      "regions": 13,
+      "files": 1
+    },
+    {
+      "error": "predict is not a known function",
+      "regions": 13,
+      "files": 1
+    },
+    {
+      "error": "imhist is not a known function",
+      "regions": 13,
+      "files": 8
+    },
+    {
+      "error": "rationalint is not a known function",
+      "regions": 12,
+      "files": 3
+    },
+    {
+      "error": "Out is not defined",
+      "regions": 12,
+      "files": 1
+    },
+    {
+      "error": "c is not defined",
+      "regions": 12,
+      "files": 6
+    },
+    {
+      "error": "symmlet is not a known function",
+      "regions": 12,
+      "files": 8
+    },
+    {
+      "error": "entropy is a function; call it like entropy(x)",
+      "regions": 12,
+      "files": 6
+    },
+    {
+      "error": "data is not defined",
+      "regions": 11,
+      "files": 5
+    },
+    {
+      "error": "spots is not defined",
+      "regions": 10,
+      "files": 3
+    },
+    {
+      "error": "t is not defined",
+      "regions": 10,
+      "files": 5
+    },
+    {
+      "error": "index is not defined",
+      "regions": 10,
+      "files": 4
+    },
+    {
+      "error": "head is not defined",
+      "regions": 10,
+      "files": 3
+    },
+    {
+      "error": "f is a function; call it like f(x)",
+      "regions": 10,
+      "files": 6
+    },
+    {
+      "error": "addnoise is not a known function",
+      "regions": 10,
+      "files": 5
+    },
+    {
+      "error": "response is not a known function",
+      "regions": 10,
+      "files": 5
+    },
+    {
+      "error": "n is not defined",
+      "regions": 9,
+      "files": 5
+    },
+    {
+      "error": "vy is not defined",
+      "regions": 9,
+      "files": 4
+    },
+    {
+      "error": "DATA.bef_1200 is not defined",
+      "regions": 9,
+      "files": 1
+    },
+    {
+      "error": "DATA.aft_1200 is not defined",
+      "regions": 9,
+      "files": 1
+    },
+    {
+      "error": "noisy is not defined",
+      "regions": 9,
+      "files": 3
+    },
+    {
+      "error": "sim is not defined",
+      "regions": 9,
+      "files": 1
+    },
+    {
+      "error": "b_bbe is not defined",
+      "regions": 9,
+      "files": 2
+    },
+    {
+      "error": "v is not defined",
+      "regions": 9,
+      "files": 1
+    },
+    {
+      "error": "coiflet is not a known function",
+      "regions": 9,
+      "files": 7
+    },
+    {
+      "error": "β is not defined",
+      "regions": 8,
+      "files": 4
+    },
+    {
+      "error": "DataSet is not defined",
+      "regions": 8,
+      "files": 1
+    },
+    {
+      "error": "P is not defined",
+      "regions": 8,
+      "files": 5
+    },
+    {
+      "error": "a is not defined",
+      "regions": 8,
+      "files": 5
+    },
+    {
+      "error": "unexpected character '.'",
+      "regions": 8,
+      "files": 6
+    },
+    {
+      "error": "Y is not defined",
+      "regions": 8,
+      "files": 4
+    },
+    {
+      "error": "CFFT expects a nonempty vector",
+      "regions": 8,
+      "files": 5
+    },
+    {
+      "error": "warp is not a known function",
+      "regions": 8,
+      "files": 1
+    },
+    {
+      "error": "lowpass is not a known function",
+      "regions": 8,
+      "files": 5
+    },
+    {
+      "error": "timefreq expects numeric arguments",
+      "regions": 8,
+      "files": 2
+    },
+    {
+      "error": "r_1 is not defined",
+      "regions": 7,
+      "files": 1
+    },
+    {
+      "error": "percentile is not a known function",
+      "regions": 7,
+      "files": 1
+    },
+    {
+      "error": "heatrise is not defined",
+      "regions": 7,
+      "files": 1
+    }
+  ],
+  "top_missing_functions": [],
+  "top_missing_vars": [
+    {
+      "name": "w",
+      "regions": 49
+    },
+    {
+      "name": "vx",
+      "regions": 43
+    },
+    {
+      "name": "M",
+      "regions": 35
+    },
+    {
+      "name": "y",
+      "regions": 35
+    },
+    {
+      "name": "filter",
+      "regions": 30
+    },
+    {
+      "name": "DATA",
+      "regions": 26
+    },
+    {
+      "name": "i",
+      "regions": 25
+    },
+    {
+      "name": "b",
+      "regions": 23
+    },
+    {
+      "name": "M1",
+      "regions": 21
+    },
+    {
+      "name": "basis",
+      "regions": 19
+    },
+    {
+      "name": "X",
+      "regions": 18
+    },
+    {
+      "name": "Q",
+      "regions": 15
+    },
+    {
+      "name": "R",
+      "regions": 14
+    },
+    {
+      "name": "r",
+      "regions": 13
+    },
+    {
+      "name": "x",
+      "regions": 13
+    },
+    {
+      "name": "Nout",
+      "regions": 13
+    },
+    {
+      "name": "Out",
+      "regions": 12
+    },
+    {
+      "name": "c",
+      "regions": 12
+    },
+    {
+      "name": "data",
+      "regions": 11
+    },
+    {
+      "name": "spots",
+      "regions": 10
+    },
+    {
+      "name": "t",
+      "regions": 10
+    },
+    {
+      "name": "index",
+      "regions": 10
+    },
+    {
+      "name": "head",
+      "regions": 10
+    },
+    {
+      "name": "n",
+      "regions": 9
+    },
+    {
+      "name": "vy",
+      "regions": 9
+    },
+    {
+      "name": "bef_1200",
+      "regions": 9
+    },
+    {
+      "name": "aft_1200",
+      "regions": 9
+    },
+    {
+      "name": "noisy",
+      "regions": 9
+    },
+    {
+      "name": "sim",
+      "regions": 9
+    },
+    {
+      "name": "b_bbe",
+      "regions": 9
+    },
+    {
+      "name": "v",
+      "regions": 9
+    },
+    {
+      "name": "DataSet",
+      "regions": 8
+    },
+    {
+      "name": "P",
+      "regions": 8
+    },
+    {
+      "name": "a",
+      "regions": 8
+    },
+    {
+      "name": "Y",
+      "regions": 8
+    },
+    {
+      "name": "r_1",
+      "regions": 7
+    },
+    {
+      "name": "heatrise",
+      "regions": 7
+    },
+    {
+      "name": "MR",
+      "regions": 7
+    },
+    {
+      "name": "MRN",
+      "regions": 7
+    },
+    {
+      "name": "j",
+      "regions": 6
+    }
+  ]
+}
