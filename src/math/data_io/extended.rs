@@ -1,12 +1,12 @@
 use super::*;
-use crate::xmcd::{XmlElem, parse_xml};
+use calamine::{Reader, Data};
 use image::{DynamicImage, ImageFormat, RgbImage};
 use std::collections::BTreeMap;
 use std::io::Cursor;
 
 const MAX_CELLS: usize = 250_000;
 const MAX_IMAGE_SAMPLES: usize = 16_000_000;
-const MAX_XML: u64 = 32 * 1024 * 1024;
+
 
 pub(super) fn call(name: &str, path: &Path, args: &[Value]) -> Option<Result<Value, String>> {
     if !matches!(
@@ -34,31 +34,6 @@ fn io_err(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
-fn xml<R: Read + Seek>(
-    zip: &mut zip::ZipArchive<R>,
-    name: &str,
-) -> Result<Option<XmlElem>, String> {
-    let member = match zip.by_name(name) {
-        Ok(member) => member,
-        Err(zip::result::ZipError::FileNotFound) => return Ok(None),
-        Err(e) => return Err(e.to_string()),
-    };
-    if member.size() > MAX_XML {
-        return Err(format!("Excel part {name} exceeds 32 MiB"));
-    }
-    let mut text = String::new();
-    member
-        .take(MAX_XML + 1)
-        .read_to_string(&mut text)
-        .map_err(io_err)?;
-    if text.len() as u64 > MAX_XML {
-        return Err(format!("Excel part {name} exceeds 32 MiB"));
-    }
-    parse_xml(text.trim_start_matches('\u{feff}'))
-        .map(Some)
-        .map_err(|e| format!("{name}: {e}"))
-}
-
 fn a1(s: &str) -> Option<(usize, usize)> {
     let s = s.trim().trim_start_matches('$');
     let i = s.find(|c: char| !c.is_ascii_alphabetic())?;
@@ -82,30 +57,6 @@ fn range(s: &str) -> Option<Range> {
     (a.0 <= b.0 && a.1 <= b.1).then_some((a, b))
 }
 
-fn target_path(target: &str) -> Result<String, String> {
-    let combined = if target.starts_with('/') {
-        target.trim_start_matches('/').to_string()
-    } else {
-        format!("xl/{target}")
-    };
-    let mut parts = Vec::new();
-    for piece in combined.split('/') {
-        match piece {
-            "" | "." => {}
-            ".." => {
-                parts.pop().ok_or("invalid worksheet relationship target")?;
-            }
-            _ => parts.push(piece),
-        }
-    }
-    let path = parts.join("/");
-    if path.starts_with("xl/") && !path.contains(['\\', ':']) {
-        Ok(path)
-    } else {
-        Err("invalid worksheet relationship target".into())
-    }
-}
-
 #[derive(Clone)]
 enum Cell {
     Number(f64),
@@ -120,29 +71,10 @@ impl Cell {
     }
 }
 
-fn rich_text(e: &XmlElem) -> String {
-    e.elems()
-        .filter_map(|part| match part.name.as_str() {
-            "t" => Some(part.text_content()),
-            "r" => part.child("t").map(XmlElem::text_content),
-            _ => None,
-        })
-        .collect()
-}
-
 fn excel(path: &Path, selector: Option<&str>) -> Result<Value, String> {
-    let mut book = zip::ZipArchive::new(fs::File::open(path).map_err(io_err)?).map_err(io_err)?;
-    let workbook = xml(&mut book, "xl/workbook.xml")?.ok_or("Excel workbook.xml is missing")?;
-    let relations = xml(&mut book, "xl/_rels/workbook.xml.rels")?
-        .ok_or("Excel workbook relationships are missing")?;
-    let sheets = workbook
-        .child("sheets")
-        .ok_or("Excel workbook has no sheets")?;
-    let sheet_by_name = |name: &str| {
-        sheets.elems().find(|e| {
-            e.name == "sheet" && e.attr("name").is_some_and(|s| s.eq_ignore_ascii_case(name))
-        })
-    };
+    let mut book = calamine::open_workbook_auto(path).map_err(io_err)?;
+    let sheets = book.sheet_names().to_vec();
+    let sheet_by_name = |name: &str| sheets.iter().find(|s| s.eq_ignore_ascii_case(name));
     let (named, area) = match selector.map(str::trim).filter(|s| !s.is_empty()) {
         Some(s) if s.contains('!') => {
             let (name, range_text) = s.rsplit_once('!').unwrap();
@@ -161,106 +93,20 @@ fn excel(path: &Path, selector: Option<&str>) -> Result<Value, String> {
     let sheet = if let Some(name) = &named {
         sheet_by_name(name).ok_or_else(|| format!("Excel sheet {name:?} was not found"))?
     } else {
-        sheets
-            .elems()
-            .find(|e| e.name == "sheet")
-            .ok_or("Excel workbook has no sheets")?
+        sheets.first().ok_or("Excel workbook has no sheets")?
     };
-    let id = sheet
-        .attr("id")
-        .ok_or("Excel sheet is missing its relationship id")?;
-    let relation = relations
-        .elems()
-        .find(|r| r.attr("Id") == Some(id))
-        .ok_or("Excel worksheet relationship is missing")?;
-    if relation
-        .attr("TargetMode")
-        .is_some_and(|v| v.eq_ignore_ascii_case("external"))
-    {
-        return Err("external Excel worksheet relationships are unsupported".into());
-    }
-    let target = target_path(
-        relation
-            .attr("Target")
-            .ok_or("missing Excel worksheet target")?,
-    )?;
-    let sheet = xml(&mut book, &target)?.ok_or("Excel worksheet part is missing")?;
-    let shared = xml(&mut book, "xl/sharedStrings.xml")?
-        .map(|e| {
-            e.elems()
-                .filter(|x| x.name == "si")
-                .map(rich_text)
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
+    let worksheet = book.worksheet_range(sheet).map_err(io_err)?;
     let mut cells = BTreeMap::new();
-    if let Some(content) = sheet.child("sheetData") {
-        let mut next_row = 0;
-        for row in content.elems().filter(|r| r.name == "row") {
-            let r = row
-                .attr("r")
-                .and_then(|s| s.parse::<usize>().ok())
-                .and_then(|k| k.checked_sub(1))
-                .unwrap_or(next_row);
-            next_row = r.saturating_add(1);
-            let mut next_col = 0;
-            for cell in row.elems().filter(|c| c.name == "c") {
-                let (r, c) = match cell.attr("r") {
-                    Some(s) => a1(s).ok_or("invalid Excel cell reference")?,
-                    None => (r, next_col),
-                };
-                next_col = c.saturating_add(1);
-                if area.is_some_and(|(lo, hi)| r < lo.0 || r > hi.0 || c < lo.1 || c > hi.1) {
-                    continue;
-                }
-                let stored = cell.child("v").map(XmlElem::text_content);
-                let value = match cell.attr("t").unwrap_or("n") {
-                    "s" => {
-                        let key = stored
-                            .as_deref()
-                            .and_then(|s| s.trim().parse::<usize>().ok())
-                            .ok_or("invalid Excel shared string index")?;
-                        Cell::Text(
-                            shared
-                                .get(key)
-                                .ok_or("Excel shared string index is out of bounds")?
-                                .clone(),
-                        )
-                    }
-                    "inlineStr" => Cell::Text(cell.child("is").map(rich_text).unwrap_or_default()),
-                    "str" | "e" | "d" => Cell::Text(stored.unwrap_or_default()),
-                    "b" => Cell::Number(
-                        if stored
-                            .as_deref()
-                            .is_some_and(|s| matches!(s.trim(), "1" | "true"))
-                        {
-                            1.0
-                        } else {
-                            0.0
-                        },
-                    ),
-                    _ => {
-                        let Some(s) = stored else {
-                            continue;
-                        };
-                        if s.trim().is_empty() {
-                            continue;
-                        }
-                        Cell::Number(s.trim().parse().map_err(|_| {
-                            format!(
-                                "invalid numeric Excel cell at row {}, column {}",
-                                r + 1,
-                                c + 1
-                            )
-                        })?)
-                    }
-                };
-                cells.insert((r, c), value);
-                if cells.len() > MAX_CELLS {
-                    return Err("Excel data exceeds 250,000 cells".into());
-                }
-            }
-        }
+    let (r0, c0) = worksheet.start().unwrap_or((0, 0));
+    for (r, c, value) in worksheet.used_cells() {
+        let value = match value {
+            Data::Float(x) => Cell::Number(*x),
+            Data::Int(x) => Cell::Number(*x as f64),
+            Data::Bool(x) => Cell::Number(if *x { 1.0 } else { 0.0 }),
+            _ => Cell::Text(value.to_string()),
+        };
+        cells.insert((r + r0 as usize, c + c0 as usize), value);
+        if cells.len() > MAX_CELLS { return Err("Excel data exceeds 250,000 cells".into()); }
     }
     let (mut lo, hi) = area.unwrap_or_else(|| {
         let r0 = cells.keys().map(|p| p.0).min().unwrap_or(0);
@@ -555,18 +401,31 @@ mod tests {
     use crate::math::{eval, parse_expr};
 
     #[test]
+    fn legacy_xls_fixture_if_present() {
+        let path = Path::new("../test_worksheets/mydata1.xls");
+        if path.exists() {
+            let value = excel(path, None).unwrap();
+            assert!(!value.to_vec().is_empty());
+        }
+    }
+
+    #[test]
     fn spreadsheet_image_and_binary_roundtrips() {
         let dir = std::env::temp_dir().join(format!("calcnote-extra-io-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let mut book = zip::ZipWriter::new(fs::File::create(dir.join("book.xlsx")).unwrap());
         for (part, xml) in [
             (
+                "_rels/.rels",
+                r#"<Relationships><Relationship Id="root" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>"#,
+            ),
+            (
                 "xl/workbook.xml",
                 r#"<workbook><sheets><sheet name="Sheet1" r:id="r1"/></sheets></workbook>"#,
             ),
             (
                 "xl/_rels/workbook.xml.rels",
-                r#"<Relationships><Relationship Id="r1" Target="/xl/worksheets/custom.xml"/></Relationships>"#,
+                r#"<Relationships><Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="/xl/worksheets/custom.xml"/></Relationships>"#,
             ),
             (
                 "xl/sharedStrings.xml",

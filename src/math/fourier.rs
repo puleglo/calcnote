@@ -38,18 +38,30 @@ fn transform(name: &str, values: &[Value]) -> Result<Value, String> {
         data[0].im = 0.0;
         if n > 0 {
             data[n / 2].im = 0.0;
-            data.extend((1..n / 2).rev().map(|k| m.at(k).conj()));
         }
     } else if half_spectrum && (m.is_complex() || !data.len().is_power_of_two()) {
         return Err(format!("{name} requires real input of power-of-two length"));
     }
 
-    let n = data.len();
+    let n = if half_spectrum && inverse { (2 * (data.len() - 1)).max(1) } else { data.len() };
     let direction = if inverse == engineering { FftDirection::Inverse } else { FftDirection::Forward };
-    let mut planner = FftPlanner::<f64>::new();
-    let fft = planner.plan_fft(n, direction);
     let mut fft_data: Vec<Complex64> = data.iter().map(|z| Complex64::new(z.re, z.im)).collect();
-    fft.process(&mut fft_data);
+    if half_spectrum {
+        let mut planner = realfft::RealFftPlanner::<f64>::new();
+        if inverse {
+            if !engineering { for z in &mut fft_data { *z = z.conj(); } }
+            let mut output = vec![0.0; n];
+            planner.plan_fft_inverse(n).process(&mut fft_data, &mut output).map_err(|e| e.to_string())?;
+            fft_data = output.into_iter().map(|x| Complex64::new(x, 0.0)).collect();
+        } else {
+            let mut input = m.data.clone();
+            fft_data = vec![Complex64::default(); n / 2 + 1];
+            planner.plan_fft_forward(n).process(&mut input, &mut fft_data).map_err(|e| e.to_string())?;
+            if !engineering { for z in &mut fft_data { *z = z.conj(); } }
+        }
+    } else {
+        FftPlanner::<f64>::new().plan_fft(n, direction).process(&mut fft_data);
+    }
     data = fft_data.into_iter().map(|z| Complex::new(z.re, z.im)).collect();
     let scale = if engineering {
         if inverse { 1.0 } else { 1.0 / n as f64 }

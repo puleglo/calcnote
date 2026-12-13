@@ -2321,7 +2321,8 @@ fn special(name: &str, args: &[Expr], env: &Env) -> Option<Result<Value, String>
                 }
                 eval(&args[0], &local)
             };
-            let mid = f(0.5 * (a + b))?;
+            let probe = if a.is_finite() && b.is_finite() { 0.5 * (a + b) } else if a.is_finite() { a + 1.0 } else if b.is_finite() { b - 1.0 } else { 0.0 };
+            let mid = f(probe)?;
             let fd = mid.dims();
             if a == b {
                 return Ok(Value::Num(0.0, dims_add(&fd, &dx, 1.0)));
@@ -4462,13 +4463,27 @@ fn integrate_gk15(
     a: f64,
     b: f64,
     tol: f64,
-    f: &mut impl FnMut(f64) -> Result<f64, String>,
+    f: &mut dyn FnMut(f64) -> Result<f64, String>,
 ) -> Result<f64, String> {
-    if !a.is_finite() || !b.is_finite() || !(b - a).is_finite() {
-        return Err("integration requires finite bounds".into());
+    if a.is_nan() || b.is_nan() || (a == b && a.is_infinite()) {
+        return Err("integration requires valid bounds".into());
     }
     if a == b { return Ok(0.0); }
     let (a, b, sign) = if a < b { (a, b, 1.0) } else { (b, a, -1.0) };
+    if a.is_infinite() || b.is_infinite() {
+        let value = integrate_gk15(0.0, 1.0, tol, &mut |t| {
+            let (x, jacobian) = if a.is_infinite() && b.is_infinite() {
+                let u = 2.0 * t - 1.0;
+                let d = 1.0 - u * u;
+                (u / d, 2.0 * (1.0 + u * u) / (d * d))
+            } else {
+                let d = 1.0 - t;
+                (if b.is_infinite() { a + t / d } else { b - t / d }, 1.0 / (d * d))
+            };
+            Ok(f(x)? * jacobian)
+        })?;
+        return Ok(sign * value);
+    }
     // quadrature accepts Fn; interior mutability preserves evaluator errors.
     let f = std::cell::RefCell::new(f);
     let error = std::cell::RefCell::new(None);
@@ -6031,6 +6046,17 @@ mod tests {
 #[cfg(test)]
 mod stage1b_tests {
     use super::*;
+
+    #[test]
+    fn improper_integrals() {
+        let env = Env::standard();
+        let run = |sources: &[&str]| eval(&parse_expr(sources[0]).unwrap(), &env).unwrap();
+        assert!((run(&["int(exp(-x), x, 0, \u{221e})"]).scalar().unwrap() - 1.0).abs() < 1e-8);
+        assert!((run(&["int(exp(-x^2), x, -\u{221e}, \u{221e})"]).scalar().unwrap() - std::f64::consts::PI.sqrt()).abs() < 1e-8);
+
+        assert!((integrate_gk15(0.0, f64::INFINITY, 1e-10, &mut |x| Ok((-x).exp())).unwrap() - 1.0).abs() < 1e-9);
+        assert!((integrate_gk15(f64::NEG_INFINITY, f64::INFINITY, 1e-10, &mut |x| Ok((-x*x).exp())).unwrap() - std::f64::consts::PI.sqrt()).abs() < 1e-9);
+    }
 
     #[test]
     fn quadrature_and_itp_compatibility() {

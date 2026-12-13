@@ -2,122 +2,21 @@ use super::{Matrix, NODIM, Value, d, dims_eq, is_dimless};
 use std::f64::consts::{FRAC_1_SQRT_2, PI};
 
 const HALF_LOG_TAU: f64 = 0.918_938_533_204_672_7;
-const LANCZOS: [f64; 9] = [
-    0.999_999_999_999_809_9,
-    676.520_368_121_885_1,
-    -1259.139_216_722_402_8,
-    771.323_428_777_653_1,
-    -176.615_029_162_140_6,
-    12.507_343_278_686_905,
-    -0.138_571_095_265_720_12,
-    9.984_369_578_019_572e-6,
-    1.505_632_735_149_311_6e-7,
-];
 
 pub(super) fn log_gamma(x: f64) -> f64 {
-    if x == f64::INFINITY {
-        return x;
-    }
-    if x < 0.5 {
-        return PI.ln() - (PI * x).sin().ln() - log_gamma(1.0 - x);
-    }
-    let z = x - 1.0;
-    let sum = LANCZOS
-        .iter()
-        .enumerate()
-        .skip(1)
-        .fold(LANCZOS[0], |sum, (i, c)| sum + c / (z + i as f64));
-    let t = z + 7.5;
-    HALF_LOG_TAU + (z + 0.5) * t.ln() - t + sum.ln()
+    statrs::function::gamma::ln_gamma(x)
 }
 
 fn gamma(x: f64) -> f64 {
     if (1.0..=23.0).contains(&x) && x.fract() == 0.0 {
         return (1..x as u64).fold(1.0, |p, n| p * n as f64);
     }
-    if x >= 0.5 {
-        return log_gamma(x).exp();
-    }
-    let integer = x.round();
-    let sin = (PI * (x - integer)).sin() * if integer % 2.0 == 0.0 { 1.0 } else { -1.0 };
-    (PI.ln() - sin.abs().ln() - log_gamma(1.0 - x))
-        .exp()
-        .copysign(sin)
-}
-
-fn nonzero(x: f64) -> f64 {
-    if x.abs() >= 1e-300 {
-        x
-    } else {
-        1e-300_f64.copysign(x)
-    }
-}
-
-// Returns the lower and upper regularized incomplete gamma ratios.
-pub(super) fn gamma_ratios(a: f64, x: f64) -> (f64, f64) {
-    if x == 0.0 {
-        return (0.0, 1.0);
-    }
-    if x == f64::INFINITY {
-        return (1.0, 0.0);
-    }
-    let scale = (a * x.ln() - x - log_gamma(a)).exp();
-    if x < a + 1.0 {
-        let mut term = 1.0 / a;
-        let mut sum = term;
-        for i in 1..=100_000 {
-            term *= x / (a + i as f64);
-            sum += term;
-            if term <= sum * f64::EPSILON {
-                break;
-            }
-        }
-        let p = (sum * scale).clamp(0.0, 1.0);
-        (p, 1.0 - p)
-    } else {
-        let mut b = x + 1.0 - a;
-        let mut c = 1e300;
-        let mut d = 1.0 / b;
-        let mut h = d;
-        for i in 1..=100_000 {
-            let k = i as f64;
-            let coefficient = k * (a - k);
-            b += 2.0;
-            d = 1.0 / nonzero(coefficient * d + b);
-            c = nonzero(b + coefficient / c);
-            let delta = c * d;
-            h *= delta;
-            if (delta - 1.0).abs() <= 4.0 * f64::EPSILON {
-                break;
-            }
-        }
-        let q = (h * scale).clamp(0.0, 1.0);
-        (1.0 - q, q)
-    }
+    statrs::function::gamma::gamma(x)
 }
 
 pub(super) fn error_ratios(x: f64) -> (f64, f64) {
-    let a = x.abs();
-    let (p, q) = if a < 1.0 {
-        let mut term = a;
-        let mut sum = term;
-        for n in 1..32 {
-            term *= -a * a / n as f64;
-            sum += term / (2 * n + 1) as f64;
-            if term.abs() <= sum * f64::EPSILON {
-                break;
-            }
-        }
-        let p = 2.0 / PI.sqrt() * sum;
-        (p, 1.0 - p)
-    } else {
-        gamma_ratios(0.5, a * a)
-    };
-    (p.copysign(x), if x < 0.0 { 2.0 - q } else { q })
-}
-
-pub(super) fn log_beta(a: f64, b: f64) -> f64 {
-    log_gamma(a) + log_gamma(b) - log_gamma(a + b)
+    // statrs erf(1) differs by 7e-12, outside the existing reference tolerance.
+    (puruspe::erf(x), puruspe::erfc(x))
 }
 
 pub(super) fn beta_ratio(x: f64, a: f64, b: f64) -> f64 {
@@ -131,38 +30,14 @@ pub(super) fn beta_ratios(x: f64, a: f64, b: f64) -> (f64, f64) {
     if x >= 1.0 {
         return (1.0, 0.0);
     }
-    let scale = a.max(b).max(1.0);
-    let switch = ((a + 1.0) / scale) / (a / scale + b / scale + 2.0 / scale);
+    let switch = (a + 1.0) / (a + b + 2.0);
     if x > switch {
-        let upper = beta_fraction(1.0 - x, b, a);
+        let upper = statrs::function::beta::beta_reg(b, a, 1.0 - x);
         (1.0 - upper, upper)
     } else {
-        let lower = beta_fraction(x, a, b);
+        let lower = statrs::function::beta::beta_reg(a, b, x);
         (lower, 1.0 - lower)
     }
-}
-
-fn beta_fraction(x: f64, a: f64, b: f64) -> f64 {
-    let mut c = 1.0;
-    let mut d = 1.0 / nonzero(1.0 - (a + b) * x / (a + 1.0));
-    let mut h = d;
-    let mut update = |coefficient| {
-        d = 1.0 / nonzero(1.0 + coefficient * d);
-        c = nonzero(1.0 + coefficient / c);
-        let delta = d * c;
-        h *= delta;
-        delta
-    };
-    for m in 1..=20_000 {
-        let m = m as f64;
-        let am = a + 2.0 * m;
-        update(m * (b - m) * x / ((am - 1.0) * am));
-        let delta = update(-(a + m) * (a + b + m) * x / (am * (am + 1.0)));
-        if (delta - 1.0).abs() <= 4.0 * f64::EPSILON {
-            break;
-        }
-    }
-    (h / a * (a * x.ln() + b * (-x).ln_1p() - log_beta(a, b)).exp()).clamp(0.0, 1.0)
 }
 
 pub(super) fn call(name: &str, values: &[Value]) -> Option<Result<Value, String>> {
@@ -336,122 +211,6 @@ fn sexagesimal(name: &str, value: &Value) -> Result<Value, String> {
     )))
 }
 
-// Simpson panels are refined together to avoid missing peaks of oscillatory integrands.
-fn integrate(f: impl Fn(f64) -> f64, end: f64, initial: usize) -> f64 {
-    let mut n = initial;
-    let mut h = end / n as f64;
-    let mut trapezoid =
-        h * ((f(0.0) + f(end)) / 2.0 + (1..n).map(|i| f(i as f64 * h)).sum::<f64>());
-    let mut last = f64::INFINITY;
-    for _ in 0..9 {
-        let refined = 0.5 * (trapezoid + h * (0..n).map(|i| f((i as f64 + 0.5) * h)).sum::<f64>());
-        let simpson = (4.0 * refined - trapezoid) / 3.0;
-        if (simpson - last).abs() <= 3e-15 * simpson.abs().max(1.0) {
-            return simpson;
-        }
-        last = simpson;
-        trapezoid = refined;
-        n *= 2;
-        h *= 0.5;
-    }
-    last
-}
-
-fn j_series(n: usize, x: f64) -> f64 {
-    let mut term = 1.0;
-    let mut sum = term;
-    for k in 1..1000 {
-        term *= -(x / 2.0).powi(2) / (k as f64 * (n + k) as f64);
-        sum += term;
-        if term.abs() <= f64::EPSILON * sum.abs() {
-            break;
-        }
-    }
-    if n == 0 {
-        return sum;
-    }
-    sum * (n as f64 * (x / 2.0).ln() - log_gamma(n as f64 + 1.0)).exp()
-}
-
-// P and Q in the Hankel expansions for fixed small order.
-fn hankel(n: usize, x: f64) -> (f64, f64) {
-    let mut p = 1.0;
-    let mut q = 0.0;
-    let mut term = 1.0;
-    for k in 1..=80 {
-        let factor =
-            (4.0 * (n as f64).powi(2) - ((2 * k - 1) as f64).powi(2)) / (8.0 * x * k as f64);
-        if factor.abs() >= 1.0 {
-            break;
-        }
-        term *= factor;
-        let signed = if k % 4 >= 2 { -term } else { term };
-        if k % 2 == 0 {
-            p += signed;
-        } else {
-            q += signed;
-        }
-        if term.abs() <= f64::EPSILON {
-            break;
-        }
-    }
-    let (sx, cx) = x.sin_cos();
-    let (sin, cos) = if n == 0 {
-        ((sx - cx) * FRAC_1_SQRT_2, (sx + cx) * FRAC_1_SQRT_2)
-    } else {
-        (-(sx + cx) * FRAC_1_SQRT_2, (sx - cx) * FRAC_1_SQRT_2)
-    };
-    let scale = (2.0 / PI).sqrt() / x.sqrt();
-    (scale * (p * cos - q * sin), scale * (p * sin + q * cos))
-}
-
-fn j_anchor(n: usize, x: f64) -> f64 {
-    if x <= 7.0 {
-        j_series(n, x)
-    } else if x >= 18.0 {
-        hankel(n, x).0
-    } else {
-        integrate(|t| (n as f64 * t - x * t.sin()).cos(), PI, 64) / PI
-    }
-}
-
-fn y_anchor(n: usize, x: f64) -> f64 {
-    if x >= 18.0 {
-        return hankel(n, x).1;
-    }
-    if x >= 3.0 {
-        let oscillatory = integrate(|t| (x * t.sin() - n as f64 * t).sin(), PI, 64);
-        let tail = integrate(
-            |t| {
-                let shape = if n == 0 { 2.0 } else { 2.0 * t.sinh() };
-                shape * (-x * t.sinh()).exp()
-            },
-            (48.0 / x).asinh(),
-            64,
-        );
-        return (oscillatory - tail) / PI;
-    }
-    const EULER: f64 = 0.577_215_664_901_532_9;
-    let squared = (x / 2.0).powi(2);
-    let mut harmonic = 0.0;
-    let mut term = 1.0;
-    let mut correction = 0.0;
-    let mut derivative = 0.0;
-    for k in 1..=32 {
-        harmonic += 1.0 / k as f64;
-        term *= -squared / (k as f64).powi(2);
-        correction -= harmonic * term;
-        derivative -= 2.0 * k as f64 * harmonic * term / x;
-    }
-    let log = x.ln() - 2.0_f64.ln() + EULER;
-    (2.0 / PI)
-        * if n == 0 {
-            log * j_series(0, x) + correction
-        } else {
-            log * j_series(1, x) - j_series(0, x) / x - derivative
-        }
-}
-
 fn modified_asymptotic(n: f64, x: f64, first_kind: bool) -> f64 {
     let mut term = 1.0;
     let mut sum = 1.0;
@@ -502,25 +261,7 @@ fn scaled_k(n: f64, x: f64) -> f64 {
     if x >= 24.0 {
         return (PI / 2.0).sqrt() / x.sqrt() * modified_asymptotic(n, x, false);
     }
-    let limit = if x < 1.0 {
-        5.0 - x.ln()
-    } else {
-        (50.0 / x + 1.0).acosh()
-    };
-    let log_x = x.ln();
-    let normalize = -n * log_x.min(0.0);
-    let integral = integrate(
-        |t| {
-            // Compute x cosh(t) without overflowing for subnormal x.
-            let plus = (log_x + t - 2.0_f64.ln()).exp();
-            let minus = x * (-t).exp() / 2.0;
-            let scale = x - plus - minus - normalize;
-            0.5 * (scale + n * t).exp() + 0.5 * (scale - n * t).exp()
-        },
-        limit,
-        32,
-    );
-    (integral.ln() + normalize).exp()
+    puruspe::besselik(n, x).1 * x.exp()
 }
 
 fn bessel(kind: u8, order: i32, argument: f64) -> f64 {
@@ -530,44 +271,10 @@ fn bessel(kind: u8, order: i32, argument: f64) -> f64 {
         return if n == 0 { 1.0 } else { 0.0 };
     }
     let value = match kind {
-        b'J' if n <= 1 => j_anchor(n, x),
-        b'J' if x <= 7.0 || x * x <= n as f64 => j_series(n, x),
-        b'J' if x >= n as f64 => upward(n, x, j_anchor(0, x), j_anchor(1, x), -1.0),
-        b'J' => {
-            let start = n + 32 + (40.0 * n as f64).sqrt() as usize;
-            let (mut current, mut next, mut target) = (1.0, 0.0, 0.0);
-            for k in (1..=start).rev() {
-                if k == n {
-                    target = current;
-                }
-                (current, next) = (2.0 * k as f64 / x * current - next, current);
-                if current.abs() > 1e150 {
-                    current *= 1e-150;
-                    next *= 1e-150;
-                    target *= 1e-150;
-                }
-            }
-            if current.abs() > next.abs() {
-                target / current * j_anchor(0, x)
-            } else {
-                target / next * j_anchor(1, x)
-            }
-        }
-        b'Y' => upward(n, x, y_anchor(0, x), y_anchor(1, x), -1.0),
-        b'I' => modified_i(n as f64, x),
-        _ if x > 2.0 * n as f64 + 1500.0 => 0.0,
-        _ => {
-            let (mut previous, mut current) = (scaled_k(0.0, x).ln(), scaled_k(1.0, x).ln());
-            for k in 1..n {
-                if current.is_infinite() {
-                    return f64::INFINITY;
-                }
-                let term = (2.0 * k as f64).ln() - x.ln() + current;
-                let top = previous.max(term);
-                (previous, current) = (current, top + (-(previous - term).abs()).exp().ln_1p());
-            }
-            ((if n == 0 { previous } else { current }) - x).exp()
-        }
+        b'J' => puruspe::Jn(n as u32, x),
+        b'Y' => puruspe::Yn(n as u32, x),
+        b'I' => puruspe::In(n as u32, x),
+        _ => puruspe::Kn(n as u32, x),
     };
     let reverse_order = order < 0 && matches!(kind, b'J' | b'Y');
     if n % 2 == 1 && (reverse_order != (argument < 0.0)) {
@@ -575,20 +282,6 @@ fn bessel(kind: u8, order: i32, argument: f64) -> f64 {
     } else {
         value
     }
-}
-
-fn upward(n: usize, x: f64, mut a: f64, mut b: f64, sign: f64) -> f64 {
-    if n == 0 {
-        return a;
-    }
-    for k in 1..n {
-        if b.is_infinite() {
-            return b;
-        }
-        let next = (2.0 * k as f64 / x) * b + sign * a;
-        (a, b) = (b, next);
-    }
-    b
 }
 
 fn airy(x: f64, second_kind: bool) -> f64 {

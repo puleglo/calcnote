@@ -7,7 +7,7 @@ use statrs::distribution::{
 };
 use statrs::function::beta;
 use std::cell::RefCell;
-use std::f64::consts::TAU;
+use rand_distr::Distribution as RandDistribution;
 
 const MAX_SAMPLES: usize = 250_000;
 
@@ -383,13 +383,23 @@ impl Distribution {
     }
 
     fn sample(self) -> f64 {
-        match self {
-            Self::Normal(mean, sd) => sd.mul_add(standard_sample(), mean),
-            Self::Student(d) => standard_sample() / (gamma_sample(d / 2.0) * (2.0 / d)).sqrt(),
-            Self::ChiSquare(d) => 2.0 * gamma_sample(d / 2.0),
-            Self::Fisher(d1, d2) => (gamma_sample(d1 / 2.0) / d1) / (gamma_sample(d2 / 2.0) / d2),
-            _ => self.quantile(uniform()),
-        }
+        RNG_STATE.with(|state| {
+            let rng = &mut *state.borrow_mut();
+            match self {
+                Self::Normal(a, b) => rand_distr::Normal::new(a, b).unwrap().sample(rng),
+                Self::Uniform(a, b) => a + (b - a) * rand::Rng::r#gen::<f64>(rng),
+                Self::Exponential(a) => rand_distr::Exp::new(a).unwrap().sample(rng),
+                Self::Weibull(a) => rand_distr::Weibull::new(1.0, a).unwrap().sample(rng),
+                Self::Student(a) => rand_distr::StudentT::new(a).unwrap().sample(rng),
+                Self::ChiSquare(a) => rand_distr::ChiSquared::new(a).unwrap().sample(rng),
+                Self::Fisher(a, b) => rand_distr::FisherF::new(a, b).unwrap().sample(rng),
+                Self::Binomial(n, p) if n < u64::MAX as f64 => rand_distr::Binomial::new(n as u64, p).unwrap().sample(rng) as f64,
+                Self::Poisson(0.0) => 0.0,
+                Self::Poisson(a) => rand_distr::Poisson::new(a).unwrap().sample(rng),
+                // Preserve support for trial counts beyond the sampler's u64 domain.
+                _ => self.quantile(rand::Rng::r#gen::<f64>(rng)),
+            }
+        })
     }
 }
 
@@ -451,31 +461,7 @@ fn integer_quantile(mut hi: f64, passes: impl Fn(f64) -> bool) -> f64 {
 }
 
 pub(super) fn standard_sample() -> f64 {
-    (-2.0 * uniform().ln()).sqrt() * (TAU * uniform()).cos()
-}
-
-fn gamma_sample(shape: f64) -> f64 {
-    let a = if shape < 1.0 { shape + 1.0 } else { shape };
-    let d = a - 1.0 / 3.0;
-    let c = 1.0 / (9.0 * d).sqrt();
-    loop {
-        let x = standard_sample();
-        let v = 1.0 + c * x;
-        if v <= 0.0 {
-            continue;
-        }
-        let v = v.powi(3);
-        let u = uniform();
-        if u < 1.0 - 0.0331 * x.powi(4) || u.ln() < x * x / 2.0 + d * (1.0 - v + v.ln()) {
-            return d
-                * v
-                * if shape < 1.0 {
-                    uniform().powf(1.0 / shape)
-                } else {
-                    1.0
-                };
-        }
-    }
+    RNG_STATE.with(|state| rand_distr::StandardNormal.sample(&mut *state.borrow_mut()))
 }
 
 #[cfg(test)]

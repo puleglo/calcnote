@@ -29,3 +29,9 @@ quadrature = "0.1.2"
 kurbo = "0.13"
 
 faer = { version = "0.24.4", default-features = false, features = ["std", "linalg"] }
+
+realfft = "3"
+rand_distr = "0.4"
+puruspe = "0.4"
+csv = "1"
+calamine = { version = "0.40", default-features = false }

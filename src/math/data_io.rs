@@ -49,22 +49,10 @@ fn parse_row(line: &str, delimiter: Option<char>) -> Result<Vec<f64>, String> {
     let Some(delimiter) = delimiter else {
         return line.split_whitespace().map(number).collect();
     };
-    let mut fields = Vec::new();
-    let mut quoted = false;
-    let mut start = 0;
-    for (i, c) in line.char_indices() {
-        if c == '"' {
-            quoted = !quoted;
-        } else if c == delimiter && !quoted {
-            fields.push(number(&line[start..i])?);
-            start = i + c.len_utf8();
-        }
-    }
-    if quoted {
-        return Err("unclosed quoted field".into());
-    }
-    fields.push(number(&line[start..])?);
-    Ok(fields)
+    let mut reader = csv::ReaderBuilder::new().has_headers(false).flexible(true)
+        .delimiter(delimiter as u8).from_reader(line.as_bytes());
+    reader.records().next().ok_or("empty record")?.map_err(|e| e.to_string())?
+        .iter().map(number).collect()
 }
 
 fn read_table(path: &Path, format: TableFormat, rows: Option<usize>, cols: Option<usize>) -> Result<Value, String> {
@@ -91,8 +79,16 @@ fn read_table(path: &Path, format: TableFormat, rows: Option<usize>, cols: Optio
     let mut width = None;
     let mut header_allowed = !matches!(format, TableFormat::Whitespace);
     let mut data = Vec::new();
-    for (index, line) in lines {
-        let row = match parse_row(line, delimiter) {
+    let records: Vec<(usize, Result<Vec<f64>, String>)> = if let Some(delimiter) = delimiter {
+        csv::ReaderBuilder::new().has_headers(false).flexible(true)
+            .delimiter(delimiter as u8).from_reader(text.trim_start_matches('\u{feff}').as_bytes())
+            .records().enumerate().map(|(i, row)| (i, row.map_err(|e| e.to_string())
+                .and_then(|row| row.iter().map(number).collect()))).collect()
+    } else {
+        lines.map(|(i, line)| (i, parse_row(line, None))).collect()
+    };
+    for (index, row) in records {
+        let row = match row {
             Ok(row) => row,
             Err(_) if header_allowed => {
                 // Skip at most one nonnumeric header, even after leading blank lines.
@@ -127,22 +123,16 @@ fn read_table(path: &Path, format: TableFormat, rows: Option<usize>, cols: Optio
 }
 
 fn write_table(path: &Path, value: &Value, sep: char, append: bool) -> Result<(), String> {
-    use std::fmt::Write as _;
     let (data, cols) = match value {
         Value::Mat(m) if !m.is_complex() && m.cols > 0 && m.rows > 0 => (m.data.as_slice(), m.cols),
         Value::Num(x, _) => (std::slice::from_ref(x), 1),
         _ => return Err("expected a nonempty real numeric table".into()),
     };
-    let mut text = String::new();
+    let mut writer = csv::WriterBuilder::new().delimiter(sep as u8).from_writer(Vec::new());
     for row in data.chunks(cols) {
-        for (i, x) in row.iter().enumerate() {
-            if i > 0 {
-                text.push(sep);
-            }
-            write!(text, "{x}").expect("writing to a String cannot fail");
-        }
-        text.push('\n');
+        writer.write_record(row.iter().map(f64::to_string)).map_err(|e| e.to_string())?;
     }
+    let text = String::from_utf8(writer.into_inner().map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     let result = if append { append_table(path, text) } else { replace_table(path, text.as_bytes()) };
     result.map_err(|e| e.to_string())
 }
@@ -245,4 +235,20 @@ pub(super) fn call(name: &str, args: &[Value], env: &Env) -> Result<Value, Strin
         _ => return Err(format!("invalid number of arguments for {name}")),
     };
     result.map_err(|error| format!("{name} {}: {error}", path.display()))
+}
+
+#[cfg(test)]
+mod csv_tests {
+    use super::*;
+
+    #[test]
+    fn quoted_multiline_header_and_numeric_fields() {
+        let path = std::env::temp_dir().join(format!("calcnote-csv-{}.csv", std::process::id()));
+        fs::write(&path, "\"heading, with \"\"quotes\"\"\nand newline\",other\r\n\"1\",2\r\n3,\"4\"\r\n").unwrap();
+        let value = read_table(&path, TableFormat::Csv, None, None).unwrap();
+        assert_eq!(value.to_vec(), vec![1.0, 2.0, 3.0, 4.0]);
+        write_table(&path, &value, ',', false).unwrap();
+        assert_eq!(read_table(&path, TableFormat::Csv, None, None).unwrap().to_vec(), value.to_vec());
+        fs::remove_file(path).unwrap();
+    }
 }
