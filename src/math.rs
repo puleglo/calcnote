@@ -281,6 +281,7 @@ mod complex;
 mod data_io;
 pub(crate) use data_io::replace_table as replace_file;
 mod doe;
+mod wavelets;
 mod finance;
 mod fourier;
 mod ode;
@@ -3118,6 +3119,7 @@ fn call(name: &str, args: &[Expr], env: &Env) -> Result<Value, String> {
         .or_else(|| special_fn::call(name, &vals))
         .or_else(|| stats::call(name, &vals))
         .or_else(|| finance::call(name, &vals))
+        .or_else(|| wavelets::call(name, &vals))
         .or_else(|| doe::call(name, &vals)) {
         return result;
     }

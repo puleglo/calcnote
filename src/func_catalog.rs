@@ -349,6 +349,21 @@ catalog! {
         "montecarlo", "f, specs, n", "‸, specs, n", "Вычисляет f на случайных входах. Строки specs задают распределения аргументов.", "f(x) := x^2\nSeed(5)\nmontecarlo(f, [0, 1], 4)";
         "pareto", "data", "‸", "Сортирует категории по частоте и возвращает частоты, проценты и накопленные проценты.", "pareto([3; 9; 1])";
         "boxplot", "M", "‸", "Возвращает минимум, квартиль 25%, медиану, квартиль 75% и максимум.", "boxplot([1, 2; 3, 4; 5, 6])";
+        "daublet", "n", "", "Daubechies low-pass filter D2..D20.", "daublet(4)";
+        "symmlet", "n", "", "Symmlet low-pass filter S4..S20.", "symmlet(8)";
+        "coiflet", "n", "", "Coiflet low-pass filter C6..C30.", "coiflet(6)";
+        "Bspline", "m, n", "", "CDF analysis and synthesis low-pass filter columns.", "Bspline(3, 3)";
+        "bl", "n", "", "Truncated Battle-Lemarie low-pass filter, degree 0..6.", "bl(2)";
+        "wavebs", "J, dim", "", "DWT packet basis; zero-based packet indices.", "wavebs(3, 1)";
+        "create_level", "level, dim", "", "Complete packet basis at a level.", "create_level(2, 2)";
+        "MaxDWTLevel", "v", "", "Largest dyadic decomposition level.", "MaxDWTLevel([1;2;3;4])";
+        "Concentration", "v", "", "Cumulative fraction of energy sorted by magnitude.", "Concentration([1;2;2])";
+        "get_subband2d", "M, level, row, col", "", "Extract a zero-based rectangular packet subband.", "get_subband2d([1,2;3,4], 1, 0, 0)";
+        "put_subband2d", "M, level, row, col, N", "", "Replace a rectangular packet subband.", "put_subband2d([1,2;3,4], 1, 0, 0, [9])";
+        "dwt", "data, level_or_basis, filter", "", "Periodic separable transform; packet coefficients use packed arrays.", "dwt([1;2;3;4], 1, daublet(2))";
+        "idwt", "data, level_or_basis, filter", "", "Periodic separable transform; packet coefficients use packed arrays.", "idwt([1;2;3;4], 1, daublet(2))";
+        "wpt", "data, level_or_basis, filter", "", "Periodic separable transform; packet coefficients use packed arrays.", "wpt([1;2;3;4], 1, daublet(2))";
+        "iwpt", "data, level_or_basis, filter", "", "Periodic separable transform; packet coefficients use packed arrays.", "iwpt([1;2;3;4], 1, daublet(2))";
         "wave", "v", "‸", "Вейвлет-преобразование Добеши D4 для вектора длины 2ᵏ.", "wave([1; 2; 3; 4; 5; 6; 7; 8])";
         "iwave", "w", "‸", "Обратное вейвлет-преобразование Добеши D4.", "iwave(wave([1; 2; 3; 4]))";
     }
