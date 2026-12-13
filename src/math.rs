@@ -2562,7 +2562,7 @@ fn special(name: &str, args: &[Expr], env: &Env) -> Option<Result<Value, String>
         })(),
         "Find" | "Minerr" => solve_block(args, env, name == "Minerr"),
         "Minimize" | "Maximize" => optimize(args, env, name == "Maximize"),
-        "rkfixed" | "Rkadapt" | "rkadapt" if args.len() == 5 => solve_ode_rk4(args, env),
+        "rkfixed" if args.len() == 5 => solve_ode_rk4(args, env),
         _ => return None,
     };
     Some(r)
@@ -6352,6 +6352,7 @@ mod comparison_worksheet_tests {
             "02_accuracy_quadrature_stats_roots.calc",
             "03_performance_fft_matrices_units.calc",
             "04_multithreading_and_stage1c.calc",
+            "05_stage3_solvers_ad_ode.calc",
         ] {
             let path = base.join(name);
             let sheet = crate::vault::load(&path).expect("load comparison worksheet");

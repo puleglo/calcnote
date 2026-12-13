@@ -1,8 +1,9 @@
 use super::{
     Binding, Env, Expr, Matrix, NODIM, UserFunc, Value, eval, is_dimless, named_call,
-    sample_user_function, solve_linear_sys, unwrap_var_name,
+    sample_user_function, unwrap_var_name,
 };
 use std::rc::Rc;
+use faer::linalg::solvers::Solve;
 
 type Vector = Vec<f64>;
 type ResultVector = Result<Vector, String>;
@@ -23,6 +24,7 @@ enum Method {
 
 pub(super) fn call(name: &str, args: &[Expr], env: &Env) -> Option<Result<Value, String>> {
     match name {
+        "Rkadapt" | "rkadapt" => Some(matrix_solver(name, Method::Explicit, args, env)),
         "Bulstoer" => Some(matrix_solver(name, Method::BulirschStoer, args, env)),
         "Radau" | "Stiffb" | "Stiffr" => Some(matrix_solver(name, Method::Radau, args, env)),
         "BDF" => Some(matrix_solver(name, Method::Bdf, args, env)),
@@ -459,6 +461,21 @@ fn scaled_norm(error: &[f64], state: &[f64]) -> f64 {
         .fold(0.0, f64::max)
 }
 
+// Keep the factorization for simplified Newton iterations within one step.
+fn factor_system(a: &[f64], n: usize) -> faer::linalg::solvers::PartialPivLu<f64> {
+    let _parallelism = super::adaptive_faer(n, n);
+    faer::Mat::from_fn(n, n, |i, j| a[i * n + j]).partial_piv_lu()
+}
+
+fn solve_factored(lu: &faer::linalg::solvers::PartialPivLu<f64>, b: &[f64]) -> Option<Vector> {
+    let n = b.len();
+    if (0..n).any(|i| lu.U()[(i, i)].abs() < 1e-300) { return None; }
+    let _parallelism = super::adaptive_faer(n, n);
+    let x = lu.solve(faer::Mat::from_fn(n, 1, |i, _| b[i]));
+    let result: Vector = (0..n).map(|i| x[(i, 0)]).collect();
+    result.iter().all(|v| v.is_finite()).then_some(result)
+}
+
 // Two-stage, third-order, L-stable Radau IIA collocation.
 fn radau_step(
     f: &mut Derivative<'_>,
@@ -471,7 +488,9 @@ fn radau_step(
     let times = [t + h / 3.0, t + h];
     let a = [[5.0 / 12.0, -1.0 / 12.0], [3.0 / 4.0, 1.0 / 4.0]];
     let mut stage = [y.to_vec(), y.to_vec()];
-    for _ in 0..10 {
+    let mut lu = None;
+    let mut previous_norm = f64::INFINITY;
+    for _ in 0..16 {
         let values = [f(times[0], &stage[0])?, f(times[1], &stage[1])?];
         let residual: Vector = (0..2)
             .flat_map(|i| (0..n).map(move |k| (i, k)))
@@ -484,22 +503,28 @@ fn radau_step(
         {
             return Ok(Some(stage[1].clone()));
         }
-        let js = [
-            state_jacobian(f, jac, times[0], &stage[0], &values[0])?,
-            state_jacobian(f, jac, times[1], &stage[1], &values[1])?,
-        ];
-        let mut system = vec![0.0; 4 * n * n];
-        for i in 0..2 {
-            for j in 0..2 {
-                for r in 0..n {
-                    for c in 0..n {
-                        system[(i * n + r) * 2 * n + j * n + c] =
-                            f64::from(i == j && r == c) - h * a[i][j] * js[j][r * n + c];
+        let norm = scaled_norm(&residual[..n], &stage[0])
+            .max(scaled_norm(&residual[n..], &stage[1]));
+        if lu.is_none() || norm > previous_norm * 0.8 {
+            let js = [
+                state_jacobian(f, jac, times[0], &stage[0], &values[0])?,
+                state_jacobian(f, jac, times[1], &stage[1], &values[1])?,
+            ];
+            let mut system = vec![0.0; 4 * n * n];
+            for i in 0..2 {
+                for j in 0..2 {
+                    for r in 0..n {
+                        for c in 0..n {
+                            system[(i * n + r) * 2 * n + j * n + c] =
+                                f64::from(i == j && r == c) - h * a[i][j] * js[j][r * n + c];
+                        }
                     }
                 }
             }
+            lu = Some(factor_system(&system, 2 * n));
         }
-        let Ok(delta) = solve_linear_sys(&system, &residual, 2 * n, 1) else {
+        previous_norm = norm;
+        let Some(delta) = solve_factored(lu.as_ref().unwrap(), &residual) else {
             return Ok(None);
         };
         if delta.iter().any(|d| !d.is_finite()) {
@@ -521,7 +546,9 @@ fn implicit_stage(
 ) -> Result<Option<Vector>, String> {
     let n = base.len();
     let mut state = base.to_vec();
-    for _ in 0..10 {
+    let mut lu = None;
+    let mut previous_norm = f64::INFINITY;
+    for _ in 0..16 {
         let values = f(t, &state)?;
         let residual: Vector = base
             .iter()
@@ -532,14 +559,19 @@ fn implicit_stage(
         if scaled_norm(&residual, &state) <= 2e-13 {
             return Ok(Some(state));
         }
-        let mut system = state_jacobian(f, jac, t, &state, &values)?;
-        for v in &mut system {
-            *v *= -h;
+        let norm = scaled_norm(&residual, &state);
+        if lu.is_none() || norm > previous_norm * 0.8 {
+            let mut system = state_jacobian(f, jac, t, &state, &values)?;
+            for v in &mut system {
+                *v *= -h;
+            }
+            for i in 0..n {
+                system[i * n + i] += 1.0;
+            }
+            lu = Some(factor_system(&system, n));
         }
-        for i in 0..n {
-            system[i * n + i] += 1.0;
-        }
-        let Ok(delta) = solve_linear_sys(&system, &residual, n, 1) else {
+        previous_norm = norm;
+        let Some(delta) = solve_factored(lu.as_ref().unwrap(), &residual) else {
             return Ok(None);
         };
         if delta.iter().any(|d| !d.is_finite()) {
@@ -606,8 +638,8 @@ fn shoot(args: &[Expr], env: &Env) -> Result<Value, String> {
             return Ok(Value::Mat(Matrix::real(guess.len(), 1, guess, NODIM)));
         }
         let j = numerical_jacobian(&guess, &residual, objective)?;
-        let delta = solve_linear_sys(&j, &residual, guess.len(), 1)
-            .map_err(|_| "sbval boundary residuals have a singular Jacobian".to_string())?;
+        let delta = solve_factored(&factor_system(&j, guess.len()), &residual)
+            .ok_or_else(|| "sbval boundary residuals have a singular Jacobian".to_string())?;
         let mut factor = 1.0;
         let mut accepted = false;
         for _ in 0..12 {
@@ -957,6 +989,28 @@ fn interpolate(args: &[Expr], env: &Env) -> Result<Value, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn newton_reuses_jacobian_and_propagates_ast_errors() {
+        for radau in [false, true] {
+            let mut calls = 0;
+            let mut f = |_: f64, y: &[f64]| { calls += 1; Ok(vec![-50.0 * y[0]]) };
+            let mut jac = None;
+            let value = if radau {
+                super::radau_step(&mut f, &mut jac, 0.0, 0.1, &[1.0])
+            } else {
+                super::implicit_stage(&mut f, &mut jac, 0.1, 0.1, &[1.0])
+            }.unwrap().unwrap();
+            assert!(value[0].is_finite());
+            // Linear residuals need only one numerical Jacobian per stage.
+            assert!(calls <= if radau { 8 } else { 4 }, "{calls}");
+        }
+        let mut f = |_: f64, _: &[f64]| Err("AST evaluation failed".to_string());
+        assert_eq!(super::radau_step(&mut f, &mut None, 0.0, 0.1, &[1.0]),
+            Err("AST evaluation failed".to_string()));
+        assert_eq!(super::implicit_stage(&mut f, &mut None, 0.1, 0.1, &[1.0]),
+            Err("AST evaluation failed".to_string()));
+    }
+
     use crate::model::{Kind, PlotSpec, Sheet, calculate};
     use crate::xmcd::{export_xmcd, import_xmcd};
 
@@ -986,6 +1040,27 @@ mod tests {
         assert_eq!(outputs.len(), expected.len());
         for (a, &b) in outputs.iter().zip(expected) {
             assert!((a - b).abs() <= 3e-6, "{a} vs {b}");
+        }
+    }
+
+    #[test]
+    fn rkadapt_controls_error_on_a_coarse_output_grid() {
+        let sheet = worksheet(&[
+            "D(t, y) := -20 * y",
+            "Rkadapt(1, 0, 1, 5, D) =",
+            "rkadapt(1, 0, 1, 5, D) =",
+            "rkfixed(1, 0, 1, 5, D) =",
+        ]);
+        let calc = calculate(&sheet);
+        for (i, id) in sheet.order().into_iter().skip(1).enumerate() {
+            let r = &calc.results[&id];
+            assert!(r.error.is_none(), "{:?}", r.error);
+            let v = r.shown.as_ref().unwrap().value.real_vec().unwrap();
+            assert_eq!(v.len(), 12);
+            for k in 0..=5 { assert!((v[k * 2] - k as f64 / 5.0).abs() < 1e-14); }
+            let error = (v[11] - (-20.0_f64).exp()).abs();
+            if i < 2 { assert!(error < 1e-7, "{error}"); }
+            else { assert!(error > 0.1, "{error}"); }
         }
     }
 
