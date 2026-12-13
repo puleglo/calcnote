@@ -3,36 +3,36 @@
   "binary": "C:\\Users\\andrei\\Documents\\Craft Anything\\mathcad-2\\calcnote-math-exp\\target\\release\\calcnote-mcp.exe",
   "overall": {
     "total_files": 261,
-    "clean_files": 77,
-    "error_files": 184,
+    "clean_files": 101,
+    "error_files": 160,
     "load_error_files": 0,
     "timeout_files": 0,
     "crash_files": 0,
     "total_regions": 14172,
-    "total_errors": 2169
+    "total_errors": 1737
   },
   "packs": {
     "datapack": {
       "total_files": 67,
-      "clean_files": 14,
-      "error_files": 53,
+      "clean_files": 16,
+      "error_files": 51,
       "load_error_files": 0,
       "timeout_files": 0,
       "crash_files": 0,
       "total_regions": 4631,
-      "total_errors": 986,
-      "total_calc_ms": 823.31
+      "total_errors": 898,
+      "total_calc_ms": 885.8
     },
     "improc": {
       "total_files": 99,
-      "clean_files": 28,
-      "error_files": 71,
+      "clean_files": 50,
+      "error_files": 49,
       "load_error_files": 0,
       "timeout_files": 0,
       "crash_files": 0,
       "total_regions": 4303,
-      "total_errors": 669,
-      "total_calc_ms": 9620.73
+      "total_errors": 325,
+      "total_calc_ms": 11507.83
     },
     "signal": {
       "total_files": 48,
@@ -43,7 +43,7 @@
       "crash_files": 0,
       "total_regions": 2672,
       "total_errors": 161,
-      "total_calc_ms": 1190.17
+      "total_calc_ms": 1220.7
     },
     "wavelets": {
       "total_files": 47,
@@ -54,7 +54,7 @@
       "crash_files": 0,
       "total_regions": 2566,
       "total_errors": 353,
-      "total_calc_ms": 7285.61
+      "total_calc_ms": 7327.25
     }
   },
   "top_errors": [
@@ -74,19 +74,9 @@
       "files": 9
     },
     {
-      "error": "i is not defined",
-      "regions": 28,
-      "files": 15
-    },
-    {
       "error": "DATA is not defined",
       "regions": 28,
       "files": 3
-    },
-    {
-      "error": "only vectors and matrices can be indexed",
-      "regions": 28,
-      "files": 13
     },
     {
       "error": "expected ')'",
@@ -99,14 +89,19 @@
       "files": 7
     },
     {
+      "error": "i is not defined",
+      "regions": 22,
+      "files": 13
+    },
+    {
       "error": "w is not defined",
       "regions": 22,
       "files": 5
     },
     {
-      "error": "M1 is not defined",
+      "error": "only vectors and matrices can be indexed",
       "regions": 21,
-      "files": 7
+      "files": 10
     },
     {
       "error": "basis is not defined",
@@ -114,19 +109,19 @@
       "files": 2
     },
     {
-      "error": "b is not defined",
+      "error": "expected a number, got a matrix",
       "regions": 20,
-      "files": 7
-    },
-    {
-      "error": "Q is not defined",
-      "regions": 20,
-      "files": 6
+      "files": 13
     },
     {
       "error": "c is not defined",
-      "regions": 19,
-      "files": 6
+      "regions": 18,
+      "files": 5
+    },
+    {
+      "error": "column index out of range (ORIGIN=0)",
+      "regions": 18,
+      "files": 5
     },
     {
       "error": "spots is not defined",
@@ -134,14 +129,9 @@
       "files": 3
     },
     {
-      "error": "column index out of range (ORIGIN=0)",
+      "error": "b is not defined",
       "regions": 17,
-      "files": 4
-    },
-    {
-      "error": "imhist is not a known function",
-      "regions": 17,
-      "files": 8
+      "files": 7
     },
     {
       "error": "a is not defined",
@@ -150,11 +140,6 @@
     },
     {
       "error": "Nout is not defined",
-      "regions": 13,
-      "files": 1
-    },
-    {
-      "error": "predict is not a known function",
       "regions": 13,
       "files": 1
     },
@@ -169,23 +154,18 @@
       "files": 6
     },
     {
-      "error": "rationalint is not a known function",
-      "regions": 12,
-      "files": 3
-    },
-    {
       "error": "Out is not defined",
       "regions": 12,
       "files": 1
     },
     {
-      "error": "symmetric boundary transforms are not yet implemented; use dwt/idwt for periodic boundaries",
+      "error": "mask is not a known function",
       "regions": 12,
-      "files": 7
+      "files": 4
     },
     {
-      "error": "expected a number, got a matrix",
-      "regions": 11,
+      "error": "symmetric boundary transforms are not yet implemented; use dwt/idwt for periodic boundaries",
+      "regions": 12,
       "files": 7
     },
     {
@@ -200,21 +180,6 @@
     },
     {
       "error": "x is not defined",
-      "regions": 10,
-      "files": 5
-    },
-    {
-      "error": "index is not defined",
-      "regions": 10,
-      "files": 4
-    },
-    {
-      "error": "R is not defined",
-      "regions": 10,
-      "files": 4
-    },
-    {
-      "error": "addnoise is not a known function",
       "regions": 10,
       "files": 5
     },
@@ -264,11 +229,6 @@
       "files": 4
     },
     {
-      "error": "r is not defined",
-      "regions": 8,
-      "files": 3
-    },
-    {
       "error": "Data is not defined",
       "regions": 8,
       "files": 3
@@ -289,9 +249,19 @@
       "files": 5
     },
     {
-      "error": "warp is not a known function",
+      "error": "R is not defined",
+      "regions": 8,
+      "files": 2
+    },
+    {
+      "error": "color image requires three horizontal planes",
       "regions": 8,
       "files": 1
+    },
+    {
+      "error": "Q is not defined",
+      "regions": 8,
+      "files": 4
     },
     {
       "error": "mag requires real numeric arguments",
@@ -309,32 +279,12 @@
       "files": 2
     },
     {
-      "error": "Rank is not a known function",
-      "regions": 7,
-      "files": 3
-    },
-    {
       "error": "MeasuredXYZ is not defined",
       "regions": 7,
       "files": 1
     },
     {
-      "error": "j is not defined",
-      "regions": 7,
-      "files": 5
-    },
-    {
       "error": "r_1 is not defined",
-      "regions": 7,
-      "files": 1
-    },
-    {
-      "error": "stderr is not a known function",
-      "regions": 7,
-      "files": 2
-    },
-    {
-      "error": "percentile is not a known function",
       "regions": 7,
       "files": 1
     },
@@ -357,97 +307,67 @@
       "error": "Spline is not defined",
       "regions": 7,
       "files": 2
+    },
+    {
+      "error": "head is not defined",
+      "regions": 7,
+      "files": 2
+    },
+    {
+      "error": "MR is not defined",
+      "regions": 7,
+      "files": 1
+    },
+    {
+      "error": "MRN is not defined",
+      "regions": 7,
+      "files": 1
+    },
+    {
+      "error": "subData is not defined",
+      "regions": 6,
+      "files": 1
+    },
+    {
+      "error": "j is not defined",
+      "regions": 6,
+      "files": 4
+    },
+    {
+      "error": "r is not defined",
+      "regions": 6,
+      "files": 2
+    },
+    {
+      "error": "index is not defined",
+      "regions": 6,
+      "files": 3
+    },
+    {
+      "error": "rgbimg is not defined",
+      "regions": 6,
+      "files": 3
+    },
+    {
+      "error": "expected nonempty array",
+      "regions": 6,
+      "files": 5
+    },
+    {
+      "error": "Tc is not defined",
+      "regions": 6,
+      "files": 1
     }
   ],
   "top_missing_functions": [
     {
-      "name": "imhist",
-      "regions": 17,
-      "files": 8,
-      "example": {
-        "file": "improc/dct.xmcd",
-        "text": "Horig := imhist(M, 256)",
-        "error": "imhist is not a known function"
-      }
-    },
-    {
-      "name": "predict",
-      "regions": 13,
-      "files": 1,
-      "example": {
-        "file": "datapack/predict.xmcd",
-        "text": "next_z := predict(z, Nprev, Nmore)",
-        "error": "predict is not a known function"
-      }
-    },
-    {
-      "name": "rationalint",
+      "name": "mask",
       "regions": 12,
-      "files": 3,
+      "files": 4,
       "example": {
-        "file": "datapack/integrate.xmcd",
-        "text": "int(r(x), x, 0, 0.5) =",
-        "error": "rationalint is not a known function"
-      }
-    },
-    {
-      "name": "addnoise",
-      "regions": 10,
-      "files": 5,
-      "example": {
-        "file": "improc/Lserror.xmcd",
-        "text": "N := addnoise(M, .1, 100)",
-        "error": "addnoise is not a known function"
-      }
-    },
-    {
-      "name": "warp",
-      "regions": 8,
-      "files": 1,
-      "example": {
-        "file": "improc/warp.xmcd",
-        "text": "M1 := warp(M, T)",
-        "error": "warp is not a known function"
-      }
-    },
-    {
-      "name": "Rank",
-      "regions": 7,
-      "files": 3,
-      "example": {
-        "file": "datapack/association.xmcd",
-        "text": "Rx := Rank(x)",
-        "error": "Rank is not a known function"
-      }
-    },
-    {
-      "name": "stderr",
-      "regions": 7,
-      "files": 2,
-      "example": {
-        "file": "datapack/linreg.xmcd",
-        "text": "stderr(dist, Time) = min",
-        "error": "stderr is not a known function"
-      }
-    },
-    {
-      "name": "percentile",
-      "regions": 7,
-      "files": 1,
-      "example": {
-        "file": "datapack/location.xmcd",
-        "text": "percentile(x, 0.50) =",
-        "error": "percentile is not a known function"
-      }
-    },
-    {
-      "name": "binarize",
-      "regions": 7,
-      "files": 7,
-      "example": {
-        "file": "improc/andor.xmcd",
-        "text": "N := 255 * binarize(N, 100)",
-        "error": "binarize is not a known function"
+        "file": "improc/BrainSeg.xmcd",
+        "text": "finalbrain := mask(head, 255 * brain3)",
+        "error": "mask is not a known function"
       }
     },
     {
@@ -458,46 +378,6 @@
         "file": "wavelets/Wavete2d.xmcd",
         "text": "Q[i, j] := waveterp2d(i, j, w, 1, 1, 0, thisWave)",
         "error": "waveterp2d is not a known function"
-      }
-    },
-    {
-      "name": "polyint",
-      "regions": 5,
-      "files": 2,
-      "example": {
-        "file": "datapack/polint.xmcd",
-        "text": "polyint(x, y, 328) =",
-        "error": "polyint is not a known function"
-      }
-    },
-    {
-      "name": "canny",
-      "regions": 5,
-      "files": 2,
-      "example": {
-        "file": "improc/canny.xmcd",
-        "text": "E := canny(R, .2, 0.1, 0.2)",
-        "error": "canny is not a known function"
-      }
-    },
-    {
-      "name": "concomp",
-      "regions": 5,
-      "files": 2,
-      "example": {
-        "file": "improc/concomp.xmcd",
-        "text": "concomp(M, 4, 100) =",
-        "error": "concomp is not a known function"
-      }
-    },
-    {
-      "name": "translate",
-      "regions": 5,
-      "files": 3,
-      "example": {
-        "file": "improc/distform.xmcd",
-        "text": "D2 := translate(D1, 4, 5, 0)",
-        "error": "translate is not a known function"
       }
     },
     {
@@ -521,313 +401,13 @@
       }
     },
     {
-      "name": "Thielecoeff",
-      "regions": 4,
-      "files": 1,
-      "example": {
-        "file": "datapack/thiele.xmcd",
-        "text": "c := Thielecoeff(x_data, y_data)",
-        "error": "Thielecoeff is not a known function"
-      }
-    },
-    {
-      "name": "or",
+      "name": "shape_features",
       "regions": 4,
       "files": 2,
       "example": {
-        "file": "improc/andor.xmcd",
-        "text": "or(A, A) =",
-        "error": "or is not a known function"
-      }
-    },
-    {
-      "name": "scale",
-      "regions": 4,
-      "files": 4,
-      "example": {
-        "file": "improc/Center.xmcd",
-        "text": "S := scale(S, 0, 255)",
-        "error": "scale is not a known function"
-      }
-    },
-    {
-      "name": "distform",
-      "regions": 4,
-      "files": 1,
-      "example": {
-        "file": "improc/distform.xmcd",
-        "text": "distform(M, 100) =",
-        "error": "distform is not a known function"
-      }
-    },
-    {
-      "name": "rgb_to_hsv",
-      "regions": 4,
-      "files": 1,
-      "example": {
-        "file": "improc/Hlsv.xmcd",
-        "text": "rgb_to_hsv(Red) =",
-        "error": "rgb_to_hsv is not a known function"
-      }
-    },
-    {
-      "name": "rgb_to_hls",
-      "regions": 4,
-      "files": 1,
-      "example": {
-        "file": "improc/Hlsv.xmcd",
-        "text": "rgb_to_hls(Red) =",
-        "error": "rgb_to_hls is not a known function"
-      }
-    },
-    {
-      "name": "augment3",
-      "regions": 4,
-      "files": 3,
-      "example": {
-        "file": "improc/Hlsv.xmcd",
-        "text": "HSV := augment3(H, S, V)^T",
-        "error": "augment3 is not a known function"
-      }
-    },
-    {
-      "name": "rotate90",
-      "regions": 4,
-      "files": 3,
-      "example": {
-        "file": "improc/Hlsv.xmcd",
-        "text": "Hmat := rotate90(Hmat)",
-        "error": "rotate90 is not a known function"
-      }
-    },
-    {
-      "name": "levelmap",
-      "regions": 4,
-      "files": 2,
-      "example": {
-        "file": "improc/Maps.xmcd",
-        "text": "levelmap(M, vec) =",
-        "error": "levelmap is not a known function"
-      }
-    },
-    {
-      "name": "rotate",
-      "regions": 4,
-      "files": 2,
-      "example": {
-        "file": "improc/Moment.xmcd",
-        "text": "M3 := rotate(M, 45)",
-        "error": "rotate is not a known function"
-      }
-    },
-    {
-      "name": "reg_grow",
-      "regions": 4,
-      "files": 2,
-      "example": {
-        "file": "improc/reggrow.xmcd",
-        "text": "M1 := reg_grow(M, 2, 2, 10)",
-        "error": "reg_grow is not a known function"
-      }
-    },
-    {
-      "name": "Spline2",
-      "regions": 3,
-      "files": 1,
-      "example": {
-        "file": "datapack/statspline.xmcd",
-        "text": "b := Spline2(x, y, 3)",
-        "error": "Spline2 is not a known function"
-      }
-    },
-    {
-      "name": "and",
-      "regions": 3,
-      "files": 1,
-      "example": {
-        "file": "improc/andor.xmcd",
-        "text": "and(A, A) =",
-        "error": "and is not a known function"
-      }
-    },
-    {
-      "name": "imquant",
-      "regions": 3,
-      "files": 2,
-      "example": {
-        "file": "improc/binquan.xmcd",
-        "text": "imquant(M, n) =",
-        "error": "imquant is not a known function"
-      }
-    },
-    {
-      "name": "putregion",
-      "regions": 3,
-      "files": 3,
-      "example": {
-        "file": "improc/Blur.xmcd",
-        "text": "Q := putregion(Q, C, 8, 8)",
-        "error": "putregion is not a known function"
-      }
-    },
-    {
-      "name": "equalize",
-      "regions": 3,
-      "files": 3,
-      "example": {
-        "file": "improc/Center.xmcd",
-        "text": "S := equalize(S)",
-        "error": "equalize is not a known function"
-      }
-    },
-    {
-      "name": "orthosmooth5",
-      "regions": 3,
-      "files": 3,
-      "example": {
-        "file": "improc/Crisp.xmcd",
-        "text": "R := orthosmooth5(R)",
-        "error": "orthosmooth5 is not a known function"
-      }
-    },
-    {
-      "name": "dct2d",
-      "regions": 3,
-      "files": 1,
-      "example": {
-        "file": "improc/dct.xmcd",
-        "text": "max(DCT - dct2d(M)) =",
-        "error": "dct2d is not a known function"
-      }
-    },
-    {
-      "name": "erode4",
-      "regions": 3,
-      "files": 1,
-      "example": {
-        "file": "improc/Eroddil.xmcd",
-        "text": "erode4(M, 100) =",
-        "error": "erode4 is not a known function"
-      }
-    },
-    {
-      "name": "dilate8",
-      "regions": 3,
-      "files": 1,
-      "example": {
-        "file": "improc/Eroddil.xmcd",
-        "text": "D8 := dilate8(M, d)",
-        "error": "dilate8 is not a known function"
-      }
-    },
-    {
-      "name": "rowgrad",
-      "regions": 3,
-      "files": 2,
-      "example": {
-        "file": "improc/Grad.xmcd",
-        "text": "rowgrad(M) =",
-        "error": "rowgrad is not a known function"
-      }
-    },
-    {
-      "name": "colgrad",
-      "regions": 3,
-      "files": 2,
-      "example": {
-        "file": "improc/Grad.xmcd",
-        "text": "colgrad(M) =",
-        "error": "colgrad is not a known function"
-      }
-    },
-    {
-      "name": "gray_erode",
-      "regions": 3,
-      "files": 1,
-      "example": {
-        "file": "improc/Graymorp.xmcd",
-        "text": "M1 := gray_erode(M, Melem, 0, 0)",
-        "error": "gray_erode is not a known function"
-      }
-    },
-    {
-      "name": "gray_dilate",
-      "regions": 3,
-      "files": 1,
-      "example": {
-        "file": "improc/Graymorp.xmcd",
-        "text": "M1 := gray_dilate(M, Melem, 0, 0)",
-        "error": "gray_dilate is not a known function"
-      }
-    },
-    {
-      "name": "threshold",
-      "regions": 3,
-      "files": 3,
-      "example": {
-        "file": "improc/Hlsv.xmcd",
-        "text": "Smat := scale(threshold(Smat, -100), 0, 255)",
-        "error": "threshold is not a known function"
-      }
-    },
-    {
-      "name": "clip",
-      "regions": 3,
-      "files": 2,
-      "example": {
-        "file": "improc/Medvssm.xmcd",
-        "text": "gnoisy := clip(orig + noise, 0, 255)",
-        "error": "clip is not a known function"
-      }
-    },
-    {
-      "name": "moment_invariant",
-      "regions": 3,
-      "files": 1,
-      "example": {
-        "file": "improc/Moment.xmcd",
-        "text": "P := moment_invariant(M)",
-        "error": "moment_invariant is not a known function"
-      }
-    },
-    {
-      "name": "zoom",
-      "regions": 3,
-      "files": 2,
-      "example": {
-        "file": "improc/Moment.xmcd",
-        "text": "M2 := zoom(M, 0.8, 0.8)",
-        "error": "zoom is not a known function"
-      }
-    },
-    {
-      "name": "thin",
-      "regions": 3,
-      "files": 1,
-      "example": {
-        "file": "improc/Skeleton.xmcd",
-        "text": "S1 := thin(S, 1)",
-        "error": "thin is not a known function"
-      }
-    },
-    {
-      "name": "skeleton2",
-      "regions": 3,
-      "files": 1,
-      "example": {
-        "file": "improc/Skeleton.xmcd",
-        "text": "S1 := skeleton2(S, 1)",
-        "error": "skeleton2 is not a known function"
-      }
-    },
-    {
-      "name": "wiener2d",
-      "regions": 3,
-      "files": 1,
-      "example": {
-        "file": "improc/wiener.xmcd",
-        "text": "F := wiener2d(L, 7, 7)",
-        "error": "wiener2d is not a known function"
+        "file": "improc/ocr.xmcd",
+        "text": "m_fea := shape_features(Mcomp)",
+        "error": "shape_features is not a known function"
       }
     },
     {
@@ -871,343 +451,33 @@
       }
     },
     {
-      "name": "polyiter",
+      "name": "DWS",
       "regions": 2,
       "files": 1,
       "example": {
-        "file": "datapack/polint.xmcd",
-        "text": "polyiter(x, y, 328, N, ε) =",
-        "error": "polyiter is not a known function"
+        "file": "datapack/statspline.xmcd",
+        "text": "DWS(b) =",
+        "error": "DWS is not a known function"
       }
     },
     {
-      "name": "trim",
+      "name": "Binterp",
       "regions": 2,
       "files": 1,
       "example": {
-        "file": "datapack/residuals.xmcd",
-        "text": "FLEXnew := trim(FLEX, outlier)",
-        "error": "trim is not a known function"
+        "file": "datapack/statspline.xmcd",
+        "text": "Binterp(x[index], b)[0] =",
+        "error": "Binterp is not a known function"
       }
     },
     {
-      "name": "Scale",
-      "regions": 2,
-      "files": 1,
-      "example": {
-        "file": "datapack/scale.xmcd",
-        "text": "data_sc := Scale(data, 0, 255)",
-        "error": "Scale is not a known function"
-      }
-    },
-    {
-      "name": "VSmooth",
-      "regions": 2,
-      "files": 1,
-      "example": {
-        "file": "datapack/smooth.xmcd",
-        "text": "VX := VSmooth(X, W1)",
-        "error": "VSmooth is not a known function"
-      }
-    },
-    {
-      "name": "order",
-      "regions": 2,
-      "files": 1,
-      "example": {
-        "file": "datapack/sorting.xmcd",
-        "text": "order(x) =",
-        "error": "order is not a known function"
-      }
-    },
-    {
-      "name": "bspline",
-      "regions": 2,
-      "files": 2,
-      "example": {
-        "file": "datapack/splines_0.xmcd",
-        "text": "Q := bspline(X, Y, u, d)",
-        "error": "bspline is not a known function"
-      }
-    },
-    {
-      "name": "binarize2",
-      "regions": 2,
-      "files": 2,
-      "example": {
-        "file": "improc/binquan.xmcd",
-        "text": "B2 := binarize2(bridgegray, 50, 150, 25, 200)",
-        "error": "binarize2 is not a known function"
-      }
-    },
-    {
-      "name": "blend",
-      "regions": 2,
-      "files": 1,
-      "example": {
-        "file": "improc/Blend.xmcd",
-        "text": "blend(Q, R) =",
-        "error": "blend is not a known function"
-      }
-    },
-    {
-      "name": "cnvxhull",
-      "regions": 2,
-      "files": 1,
-      "example": {
-        "file": "improc/cnvxhull.xmcd",
-        "text": "D1 := cnvxhull(D, 1)",
-        "error": "cnvxhull is not a known function"
-      }
-    },
-    {
-      "name": "binarize_auto",
-      "regions": 2,
-      "files": 2,
-      "example": {
-        "file": "improc/cnvxhull.xmcd",
-        "text": "Mbin := binarize_auto(M)",
-        "error": "binarize_auto is not a known function"
-      }
-    },
-    {
-      "name": "gray_to_rgb",
-      "regions": 2,
-      "files": 2,
-      "example": {
-        "file": "improc/Colmap.xmcd",
-        "text": "Nnew := gray_to_rgb(N, M)",
-        "error": "gray_to_rgb is not a known function"
-      }
-    },
-    {
-      "name": "convolve5",
-      "regions": 2,
-      "files": 1,
-      "example": {
-        "file": "improc/Convol.xmcd",
-        "text": "CONV := convolve5(M, K)",
-        "error": "convolve5 is not a known function"
-      }
-    },
-    {
-      "name": "convol2d",
-      "regions": 2,
-      "files": 2,
-      "example": {
-        "file": "improc/Convol.xmcd",
-        "text": "CONV2 := convol2d(M, K)",
-        "error": "convol2d is not a known function"
-      }
-    },
-    {
-      "name": "kirsch",
-      "regions": 2,
-      "files": 2,
-      "example": {
-        "file": "improc/Corn.xmcd",
-        "text": "edgeIM := kirsch(cracked)",
-        "error": "kirsch is not a known function"
-      }
-    },
-    {
-      "name": "orthocrisp",
-      "regions": 2,
-      "files": 1,
-      "example": {
-        "file": "improc/Crisp.xmcd",
-        "text": "N := orthocrisp(M)",
-        "error": "orthocrisp is not a known function"
-      }
-    },
-    {
-      "name": "sobel",
-      "regions": 2,
-      "files": 2,
-      "example": {
-        "file": "improc/distform.xmcd",
-        "text": "E2 := binarize(sobel(lena), 40)",
-        "error": "sobel is not a known function"
-      }
-    },
-    {
-      "name": "erode8",
-      "regions": 2,
-      "files": 1,
-      "example": {
-        "file": "improc/Eroddil.xmcd",
-        "text": "erode8(M, 100) =",
-        "error": "erode8 is not a known function"
-      }
-    },
-    {
-      "name": "dilate",
-      "regions": 2,
-      "files": 1,
-      "example": {
-        "file": "improc/Eroddil.xmcd",
-        "text": "M1 := dilate(M, Melem, 0, 3, 100)",
-        "error": "dilate is not a known function"
-      }
-    },
-    {
-      "name": "erode",
-      "regions": 2,
-      "files": 1,
-      "example": {
-        "file": "improc/Eroddil.xmcd",
-        "text": "M1 := erode(M, Melem, 3, 0, 100)",
-        "error": "erode is not a known function"
-      }
-    },
-    {
-      "name": "horzflip",
-      "regions": 2,
-      "files": 1,
-      "example": {
-        "file": "improc/Flip.xmcd",
-        "text": "H := horzflip(R)",
-        "error": "horzflip is not a known function"
-      }
-    },
-    {
-      "name": "vertflip",
-      "regions": 2,
-      "files": 1,
-      "example": {
-        "file": "improc/Flip.xmcd",
-        "text": "V := vertflip(R)",
-        "error": "vertflip is not a known function"
-      }
-    },
-    {
-      "name": "matconv",
-      "regions": 2,
-      "files": 2,
-      "example": {
-        "file": "improc/Funconv.xmcd",
-        "text": "W := matconv(R, C)",
-        "error": "matconv is not a known function"
-      }
-    },
-    {
-      "name": "gaussconv",
+      "name": "gaussdeconv",
       "regions": 2,
       "files": 1,
       "example": {
         "file": "improc/Gauss.xmcd",
-        "text": "G := gaussconv(M, s)",
-        "error": "gaussconv is not a known function"
-      }
-    },
-    {
-      "name": "gray_open",
-      "regions": 2,
-      "files": 1,
-      "example": {
-        "file": "improc/Graymorp.xmcd",
-        "text": "M2 := gray_open(M, Melem)",
-        "error": "gray_open is not a known function"
-      }
-    },
-    {
-      "name": "gray_close",
-      "regions": 2,
-      "files": 1,
-      "example": {
-        "file": "improc/Graymorp.xmcd",
-        "text": "M2 := gray_close(M, Melem)",
-        "error": "gray_close is not a known function"
-      }
-    },
-    {
-      "name": "imhist2",
-      "regions": 2,
-      "files": 2,
-      "example": {
-        "file": "improc/Hist.xmcd",
-        "text": "H := imhist2(M, n)",
-        "error": "imhist2 is not a known function"
-      }
-    },
-    {
-      "name": "hist2d",
-      "regions": 2,
-      "files": 2,
-      "example": {
-        "file": "improc/Hist.xmcd",
-        "text": "H := hist2d(P, Q, n)",
-        "error": "hist2d is not a known function"
-      }
-    },
-    {
-      "name": "medfilt",
-      "regions": 2,
-      "files": 2,
-      "example": {
-        "file": "improc/Jupiter.xmcd",
-        "text": "Filt := medfilt(J)",
-        "error": "medfilt is not a known function"
-      }
-    },
-    {
-      "name": "invert",
-      "regions": 2,
-      "files": 2,
-      "example": {
-        "file": "improc/Jupiter.xmcd",
-        "text": "IJ := invert(J)",
-        "error": "invert is not a known function"
-      }
-    },
-    {
-      "name": "quantfilt",
-      "regions": 2,
-      "files": 1,
-      "example": {
-        "file": "improc/Median.xmcd",
-        "text": "Pdark := quantfilt(P, cross3, 0.0)",
-        "error": "quantfilt is not a known function"
-      }
-    },
-    {
-      "name": "rotate180",
-      "regions": 2,
-      "files": 1,
-      "example": {
-        "file": "improc/Rotate.xmcd",
-        "text": "R180 := rotate180(R)",
-        "error": "rotate180 is not a known function"
-      }
-    },
-    {
-      "name": "rotate270",
-      "regions": 2,
-      "files": 1,
-      "example": {
-        "file": "improc/Rotate.xmcd",
-        "text": "R270 := rotate270(R)",
-        "error": "rotate270 is not a known function"
-      }
-    },
-    {
-      "name": "unismooth",
-      "regions": 2,
-      "files": 1,
-      "example": {
-        "file": "improc/Smooth.xmcd",
-        "text": "unismooth(M) =",
-        "error": "unismooth is not a known function"
-      }
-    },
-    {
-      "name": "unismooth5",
-      "regions": 2,
-      "files": 2,
-      "example": {
-        "file": "improc/Smooth.xmcd",
-        "text": "uniform := unismooth5(R)",
-        "error": "unismooth5 is not a known function"
+        "text": "I := gaussdeconv(G, s, 0)",
+        "error": "gaussdeconv is not a known function"
       }
     },
     {
@@ -1261,36 +531,6 @@
       }
     },
     {
-      "name": "Spear",
-      "regions": 1,
-      "files": 1,
-      "example": {
-        "file": "datapack/association.xmcd",
-        "text": "Spear(x, x) =",
-        "error": "Spear is not a known function"
-      }
-    },
-    {
-      "name": "kendltau2",
-      "regions": 1,
-      "files": 1,
-      "example": {
-        "file": "datapack/association.xmcd",
-        "text": "kendltau2(Table) =",
-        "error": "kendltau2 is not a known function"
-      }
-    },
-    {
-      "name": "contingtbl",
-      "regions": 1,
-      "files": 1,
-      "example": {
-        "file": "datapack/association.xmcd",
-        "text": "[χ2; df; prob; V; C] := contingtbl(Table)",
-        "error": "contingtbl is not a known function"
-      }
-    },
-    {
       "name": "at_point",
       "regions": 1,
       "files": 1,
@@ -1311,253 +551,393 @@
       }
     },
     {
-      "name": "localmin",
+      "name": "Thiele",
       "regions": 1,
       "files": 1,
       "example": {
-        "file": "datapack/maxmin.xmcd",
-        "text": "localmin(x, y, G) =",
-        "error": "localmin is not a known function"
+        "file": "datapack/thiele.xmcd",
+        "text": "°C(p_mexico) =",
+        "error": "Thiele is not a known function"
       }
     },
     {
-      "name": "localmax",
-      "regions": 1,
-      "files": 1,
-      "example": {
-        "file": "datapack/maxmin.xmcd",
-        "text": "localmax(x, y, G) =",
-        "error": "localmax is not a known function"
-      }
-    },
-    {
-      "name": "medfit",
-      "regions": 1,
-      "files": 1,
-      "example": {
-        "file": "datapack/medfit.xmcd",
-        "text": "Pm := medfit(X, Y)",
-        "error": "medfit is not a known function"
-      }
-    },
-    {
-      "name": "polycoeff",
-      "regions": 1,
-      "files": 1,
-      "example": {
-        "file": "datapack/polint.xmcd",
-        "text": "c[i] := polycoeff(x, y)[i]",
-        "error": "polycoeff is not a known function"
-      }
-    },
-    {
-      "name": "rationalfit",
-      "regions": 1,
-      "files": 1,
-      "example": {
-        "file": "datapack/ratfit.xmcd",
-        "text": "param := rationalfit(X, Y, 0.95, num, denom, dev, 10^-5)",
-        "error": "rationalfit is not a known function"
-      }
-    },
-    {
-      "name": "rationalfitnp",
-      "regions": 1,
-      "files": 1,
-      "example": {
-        "file": "datapack/refrindex.xmcd",
-        "text": "param := rationalfitnp(vx1_sc, vy1, 0.98, 2, 2, 10^-12)",
-        "error": "rationalfitnp is not a known function"
-      }
-    },
-    {
-      "name": "loess",
-      "regions": 1,
-      "files": 1,
-      "example": {
-        "file": "datapack/regress_multi.xmcd",
-        "text": "LS := loess(X, Y, s)",
-        "error": "loess is not a known function"
-      }
-    },
-    {
-      "name": "supsmooth",
-      "regions": 1,
-      "files": 1,
-      "example": {
-        "file": "datapack/smooth.xmcd",
-        "text": "Yss := supsmooth(X, Y)",
-        "error": "supsmooth is not a known function"
-      }
-    },
-    {
-      "name": "Bicubic2D",
-      "regions": 1,
-      "files": 1,
-      "example": {
-        "file": "datapack/splines_1.xmcd",
-        "text": "Zinterp[i, j] := Bicubic2D(x, y, Altitude, p[i], q[j])",
-        "error": "Bicubic2D is not a known function"
-      }
-    },
-    {
-      "name": "Grubbs",
-      "regions": 1,
-      "files": 1,
-      "example": {
-        "file": "datapack/statspline.xmcd",
-        "text": "index := Grubbs(y, 0.55)[0, 0]",
-        "error": "Grubbs is not a known function"
-      }
-    },
-    {
-      "name": "imquant2",
-      "regions": 1,
-      "files": 1,
-      "example": {
-        "file": "improc/binquan.xmcd",
-        "text": "Q2 := imquant2(bridgegray, v)",
-        "error": "imquant2 is not a known function"
-      }
-    },
-    {
-      "name": "center",
-      "regions": 1,
-      "files": 1,
-      "example": {
-        "file": "improc/Center.xmcd",
-        "text": "R := center(S)",
-        "error": "center is not a known function"
-      }
-    },
-    {
-      "name": "convolve3",
-      "regions": 1,
-      "files": 1,
-      "example": {
-        "file": "improc/Convol.xmcd",
-        "text": "CONV := convolve3(M, K)",
-        "error": "convolve3 is not a known function"
-      }
-    },
-    {
-      "name": "diacrisp",
-      "regions": 1,
-      "files": 1,
-      "example": {
-        "file": "improc/Crisp.xmcd",
-        "text": "dia := equalize(scale(diacrisp(R), 0, 255))",
-        "error": "diacrisp is not a known function"
-      }
-    },
-    {
-      "name": "unicrisp",
-      "regions": 1,
-      "files": 1,
-      "example": {
-        "file": "improc/Crisp.xmcd",
-        "text": "uni := equalize(scale(unicrisp(R), 0, 255))",
-        "error": "unicrisp is not a known function"
-      }
-    },
-    {
-      "name": "orthocrisp5",
-      "regions": 1,
-      "files": 1,
-      "example": {
-        "file": "improc/Crisp.xmcd",
-        "text": "ortho5 := equalize(scale(orthocrisp5(R), 0, 255))",
-        "error": "orthocrisp5 is not a known function"
-      }
-    },
-    {
-      "name": "dilate4",
-      "regions": 1,
-      "files": 1,
-      "example": {
-        "file": "improc/Eroddil.xmcd",
-        "text": "D4 := dilate4(M, d)",
-        "error": "dilate4 is not a known function"
-      }
-    },
-    {
-      "name": "matdeconv",
-      "regions": 1,
-      "files": 1,
-      "example": {
-        "file": "improc/Funconv.xmcd",
-        "text": "V := matdeconv(W, C, TOL)",
-        "error": "matdeconv is not a known function"
-      }
-    },
-    {
-      "name": "relerror",
+      "name": "immse",
       "regions": 1,
       "files": 1,
       "example": {
         "file": "improc/Lserror.xmcd",
-        "text": "err := relerror(M, N)",
-        "error": "relerror is not a known function"
+        "text": "MSE2 := immse(M, Q)",
+        "error": "immse is not a known function"
       }
     },
     {
-      "name": "imsnr",
+      "name": "getnoise",
       "regions": 1,
       "files": 1,
       "example": {
-        "file": "improc/Lserror.xmcd",
-        "text": "SNR0 := imsnr(M, M)",
-        "error": "imsnr is not a known function"
+        "file": "improc/Median.xmcd",
+        "text": "Noise := getnoise(noisy)",
+        "error": "getnoise is not a known function"
       }
     },
     {
-      "name": "prewitt",
+      "name": "subcolor",
       "regions": 1,
       "files": 1,
       "example": {
-        "file": "improc/Medvssm.xmcd",
-        "text": "edge1 := prewitt(orig)",
-        "error": "prewitt is not a known function"
+        "file": "improc/Rgbtool.xmcd",
+        "text": "wheelsub1 := subcolor(wheel, start, end, start, end)",
+        "error": "subcolor is not a known function"
       }
     },
     {
-      "name": "robinson3",
+      "name": "skeleton",
       "regions": 1,
       "files": 1,
       "example": {
-        "file": "improc/Moredge.xmcd",
-        "text": "Mrob3 := equalize(robinson3(M))",
-        "error": "robinson3 is not a known function"
+        "file": "improc/Skeleton.xmcd",
+        "text": "M1 := skeleton(binarize(M, 128))",
+        "error": "skeleton is not a known function"
       }
     },
     {
-      "name": "robinson5",
+      "name": "centsmooth",
       "regions": 1,
       "files": 1,
       "example": {
-        "file": "improc/Moredge.xmcd",
-        "text": "Mrob5 := equalize(robinson5(M))",
-        "error": "robinson5 is not a known function"
+        "file": "improc/Smooth.xmcd",
+        "text": "central := centsmooth(R)",
+        "error": "centsmooth is not a known function"
       }
     },
     {
-      "name": "compgrad",
+      "name": "orthosmooth",
       "regions": 1,
       "files": 1,
       "example": {
-        "file": "improc/Moredge.xmcd",
-        "text": "Mcomp := equalize(compgrad(M))",
-        "error": "compgrad is not a known function"
+        "file": "improc/Smooth.xmcd",
+        "text": "orthogonal := orthosmooth(R)",
+        "error": "orthosmooth is not a known function"
       }
     },
     {
-      "name": "close",
+      "name": "rgb_to_yiq",
       "regions": 1,
       "files": 1,
       "example": {
-        "file": "improc/Opencls.xmcd",
-        "text": "M1 := close(M, SE, 0.5)",
-        "error": "close is not a known function"
+        "file": "improc/TVColor.xmcd",
+        "text": "yiqplan := rgb_to_yiq(rgbplan)",
+        "error": "rgb_to_yiq is not a known function"
+      }
+    },
+    {
+      "name": "rgb_to_ycbcr",
+      "regions": 1,
+      "files": 1,
+      "example": {
+        "file": "improc/TVColor.xmcd",
+        "text": "ycbcrplan := rgb_to_ycbcr(rgbplan)",
+        "error": "rgb_to_ycbcr is not a known function"
+      }
+    },
+    {
+      "name": "wave2d",
+      "regions": 1,
+      "files": 1,
+      "example": {
+        "file": "improc/Wavedemo.xmcd",
+        "text": "Q := wave2d(N, 7)",
+        "error": "wave2d is not a known function"
+      }
+    },
+    {
+      "name": "iwave2d",
+      "regions": 1,
+      "files": 1,
+      "example": {
+        "file": "improc/Wavelet.xmcd",
+        "text": "Rec := iwave2d(N, level)",
+        "error": "iwave2d is not a known function"
+      }
+    },
+    {
+      "name": "wavescale",
+      "regions": 1,
+      "files": 1,
+      "example": {
+        "file": "improc/Wavelet.xmcd",
+        "text": "indep := wavescale(|N|, level, 0, 255)",
+        "error": "wavescale is not a known function"
+      }
+    },
+    {
+      "name": "cepstrum",
+      "regions": 1,
+      "files": 1,
+      "example": {
+        "file": "signal/Cepstrum.xmcd",
+        "text": "y := cepstrum(x)",
+        "error": "cepstrum is not a known function"
+      }
+    },
+    {
+      "name": "chirpz",
+      "regions": 1,
+      "files": 1,
+      "example": {
+        "file": "signal/Chirpz.xmcd",
+        "text": "S := chirpz(x, lo, hi, delta)",
+        "error": "chirpz is not a known function"
+      }
+    },
+    {
+      "name": "deconvol",
+      "regions": 1,
+      "files": 1,
+      "example": {
+        "file": "signal/Conv.xmcd",
+        "text": "Y := deconvol(d, x)",
+        "error": "deconvol is not a known function"
+      }
+    },
+    {
+      "name": "plcorr",
+      "regions": 1,
+      "files": 1,
+      "example": {
+        "file": "signal/Corr.xmcd",
+        "text": "P := plcorr(b)",
+        "error": "plcorr is not a known function"
+      }
+    },
+    {
+      "name": "detrend",
+      "regions": 1,
+      "files": 1,
+      "example": {
+        "file": "signal/Detrend.xmcd",
+        "text": "yd := detrend(Y)",
+        "error": "detrend is not a known function"
+      }
+    },
+    {
+      "name": "phasecor",
+      "regions": 1,
+      "files": 1,
+      "example": {
+        "file": "signal/Hartley.xmcd",
+        "text": "augment(phasecor(φ), phs2) = π",
+        "error": "phasecor is not a known function"
+      }
+    },
+    {
+      "name": "hilbert",
+      "regions": 1,
+      "files": 1,
+      "example": {
+        "file": "signal/Hilbert.xmcd",
+        "text": "y := hilbert(x)",
+        "error": "hilbert is not a known function"
+      }
+    },
+    {
+      "name": "yulew",
+      "regions": 1,
+      "files": 1,
+      "example": {
+        "file": "signal/Linpred.xmcd",
+        "text": "c := yulew(sample, N)",
+        "error": "yulew is not a known function"
+      }
+    },
+    {
+      "name": "onefn",
+      "regions": 1,
+      "files": 1,
+      "example": {
+        "file": "signal/Noise.xmcd",
+        "text": "ofn := onefn(1000)",
+        "error": "onefn is not a known function"
+      }
+    },
+    {
+      "name": "resample",
+      "regions": 1,
+      "files": 1,
+      "example": {
+        "file": "signal/Resample.xmcd",
+        "text": "y := resample(x, m, n)",
+        "error": "resample is not a known function"
+      }
+    },
+    {
+      "name": "costr",
+      "regions": 1,
+      "files": 1,
+      "example": {
+        "file": "signal/Sintr.xmcd",
+        "text": "col(C1, i) := costr(col(A, i))",
+        "error": "costr is not a known function"
+      }
+    },
+    {
+      "name": "expsmooth",
+      "regions": 1,
+      "files": 1,
+      "example": {
+        "file": "signal/Smooth.xmcd",
+        "text": "es := expsmooth(s, α)",
+        "error": "expsmooth is not a known function"
+      }
+    },
+    {
+      "name": "medfilt1d",
+      "regions": 1,
+      "files": 1,
+      "example": {
+        "file": "signal/Smooth.xmcd",
+        "text": "out := medfilt1d(noisy, 11)",
+        "error": "medfilt1d is not a known function"
+      }
+    },
+    {
+      "name": "cspectrum",
+      "regions": 1,
+      "files": 1,
+      "example": {
+        "file": "signal/Spectrum.xmcd",
+        "text": "Rc := cspectrum(y1, y2, 40, .5, 2)",
+        "error": "cspectrum is not a known function"
+      }
+    },
+    {
+      "name": "coherence",
+      "regions": 1,
+      "files": 1,
+      "example": {
+        "file": "signal/Spectrum.xmcd",
+        "text": "Coher := coherence(y1, y2, 40, .5, 5)",
+        "error": "coherence is not a known function"
+      }
+    },
+    {
+      "name": "snr",
+      "regions": 1,
+      "files": 1,
+      "example": {
+        "file": "signal/Spectrum.xmcd",
+        "text": "SNR := snr(y1, y2, 40, .5, 5)",
+        "error": "snr is not a known function"
+      }
+    },
+    {
+      "name": "dwavelet",
+      "regions": 1,
+      "files": 1,
+      "example": {
+        "file": "signal/Wavelets.xmcd",
+        "text": "TP := dwavelet(P)",
+        "error": "dwavelet is not a known function"
+      }
+    },
+    {
+      "name": "cheby",
+      "regions": 1,
+      "files": 1,
+      "example": {
+        "file": "signal/Windows.xmcd",
+        "text": "C := cheby(N, β)",
+        "error": "cheby is not a known function"
+      }
+    },
+    {
+      "name": "wavesort",
+      "regions": 1,
+      "files": 1,
+      "example": {
+        "file": "wavelets/Compress.xmcd",
+        "text": "W_s := wavesort(W_L)",
+        "error": "wavesort is not a known function"
+      }
+    },
+    {
+      "name": "waveshrink",
+      "regions": 1,
+      "files": 1,
+      "example": {
+        "file": "wavelets/Denoise.xmcd",
+        "text": "yn_soft := waveshrink(yn, filter)",
+        "error": "waveshrink is not a known function"
+      }
+    },
+    {
+      "name": "idwti",
+      "regions": 1,
+      "files": 1,
+      "example": {
+        "file": "wavelets/Dwt.xmcd",
+        "text": "x := idwti(w, 4, symmlet(12))",
+        "error": "idwti is not a known function"
+      }
+    },
+    {
+      "name": "wavelet2d",
+      "regions": 1,
+      "files": 1,
+      "example": {
+        "file": "wavelets/Family2.xmcd",
+        "text": "M[p, q] := wavelet2d(x[p], y[q], j, kx, ky, m, n, filt)",
+        "error": "wavelet2d is not a known function"
+      }
+    },
+    {
+      "name": "dlwavelet2d",
+      "regions": 1,
+      "files": 1,
+      "example": {
+        "file": "wavelets/Family2.xmcd",
+        "text": "D[p, q] := dlwavelet2d(ix[p], iy[q], j, kx, ky, m, n, filt)",
+        "error": "dlwavelet2d is not a known function"
+      }
+    },
+    {
+      "name": "cpt",
+      "regions": 1,
+      "files": 1,
+      "example": {
+        "file": "wavelets/Lct.xmcd",
+        "text": "Tcpt := cpt(y, 2)",
+        "error": "cpt is not a known function"
+      }
+    },
+    {
+      "name": "put_smooth2d",
+      "regions": 1,
+      "files": 1,
+      "example": {
+        "file": "wavelets/Put_subb.xmcd",
+        "text": "M2 := put_smooth2d(M2, 3, N)",
+        "error": "put_smooth2d is not a known function"
+      }
+    },
+    {
+      "name": "swaveterp2d",
+      "regions": 1,
+      "files": 1,
+      "example": {
+        "file": "wavelets/Wavete2d.xmcd",
+        "text": "Q[i, j] := swaveterp2d(i, j, w, 2, 0, 1, Bspline(3, 3))",
+        "error": "swaveterp2d is not a known function"
+      }
+    },
+    {
+      "name": "wpti",
+      "regions": 1,
+      "files": 1,
+      "example": {
+        "file": "wavelets/Wpt.xmcd",
+        "text": "T := wpti(v, 3, symmlet(8))",
+        "error": "wpti is not a known function"
       }
     }
   ],
@@ -1575,10 +955,6 @@
       "regions": 29
     },
     {
-      "name": "i",
-      "regions": 28
-    },
-    {
       "name": "DATA",
       "regions": 28
     },
@@ -1587,31 +963,27 @@
       "regions": 25
     },
     {
-      "name": "w",
+      "name": "i",
       "regions": 22
     },
     {
-      "name": "M1",
-      "regions": 21
+      "name": "w",
+      "regions": 22
     },
     {
       "name": "basis",
       "regions": 21
     },
     {
-      "name": "b",
-      "regions": 20
-    },
-    {
-      "name": "Q",
-      "regions": 20
-    },
-    {
       "name": "c",
-      "regions": 19
+      "regions": 18
     },
     {
       "name": "spots",
+      "regions": 17
+    },
+    {
+      "name": "b",
       "regions": 17
     },
     {
@@ -1636,14 +1008,6 @@
     },
     {
       "name": "x",
-      "regions": 10
-    },
-    {
-      "name": "index",
-      "regions": 10
-    },
-    {
-      "name": "R",
       "regions": 10
     },
     {
@@ -1675,10 +1039,6 @@
       "regions": 9
     },
     {
-      "name": "r",
-      "regions": 8
-    },
-    {
       "name": "Data",
       "regions": 8
     },
@@ -1691,11 +1051,15 @@
       "regions": 8
     },
     {
-      "name": "MeasuredXYZ",
-      "regions": 7
+      "name": "R",
+      "regions": 8
     },
     {
-      "name": "j",
+      "name": "Q",
+      "regions": 8
+    },
+    {
+      "name": "MeasuredXYZ",
       "regions": 7
     },
     {
@@ -1721,6 +1085,22 @@
     {
       "name": "head",
       "regions": 7
+    },
+    {
+      "name": "MR",
+      "regions": 7
+    },
+    {
+      "name": "MRN",
+      "regions": 7
+    },
+    {
+      "name": "subData",
+      "regions": 6
+    },
+    {
+      "name": "j",
+      "regions": 6
     }
   ]
 }
