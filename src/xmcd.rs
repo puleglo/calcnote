@@ -750,6 +750,11 @@ pub fn import_xmcd(xml: &str) -> Result<Sheet, String> {
         let Some(c) = content else { continue };
         match c.name.as_str() {
             "math" => {
+                // Ellipses in <real> are explanatory formulas, not numeric input.
+                fn has_ellipsis(e: &XmlElem) -> bool {
+                    (e.name=="real" && matches!(e.text_content().trim(), "..." | "?")) || e.elems().any(has_ellipsis)
+                }
+                if has_ellipsis(c) { continue; }
                 let text = math_region_to_text(c);
                 if !text.is_empty() {
                     let disable_calc = c
@@ -3618,4 +3623,15 @@ mod tests {
         assert_eq!(imp_on.regions[2].text, "a[i] =");
         assert_eq!(imp_on.regions[3].text, "b[1] := 5 =");
     }
+}
+
+#[cfg(test)]
+mod p4_import_tests {
+ use super::*;
+ #[test] fn skips_explanatory_ellipsis() {
+ let xml=r#"<worksheet xmlns:ml="http://schemas.mathsoft.com/math30"><regions><region><math><ml:apply><ml:plus/><ml:real>1</ml:real><ml:real>...</ml:real></ml:apply></math></region><region><math><ml:define><ml:id>x</ml:id><ml:real>2</ml:real></ml:define></math></region></regions></worksheet>"#;
+ let sheet=import_xmcd(xml).unwrap();
+ assert!(!sheet.to_text().contains("..."));
+ assert!(sheet.to_text().contains("x := 2"));
+ }
 }

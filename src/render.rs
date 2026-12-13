@@ -390,6 +390,7 @@ pub fn result_box(s: &Shown, decimals: usize) -> MB {
         Value::Num(x, _) => number_box(*x, decimals),
         Value::Complex(re, im, _) => t(math::fmt_complex(*re, *im, decimals), Tone::Num),
         Value::Str(s) => t(math::quote_string(s), Tone::Num),
+        Value::StrMat {..} => t(s.value.string_matrix_text(), Tone::Num),
         Value::Mat(m) => {
             let max_rows = 14;
             let max_cols = 14;

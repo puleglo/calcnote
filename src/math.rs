@@ -444,9 +444,13 @@ pub enum Value {
     Complex(f64, f64, Dims),
     Mat(Matrix),
     Str(String),
+    StrMat { rows: usize, cols: usize, data: Vec<String> },
 }
 
 impl Value {
+    pub fn string_matrix_text(&self) -> String {
+        if let Value::StrMat {cols,data,..}=self { format!("[{}]",data.chunks(*cols).map(|r|r.iter().map(|s|quote_string(s)).collect::<Vec<_>>().join(", ")).collect::<Vec<_>>().join("; ")) } else { String::new() }
+    }
     pub fn num(v: f64) -> Value {
         Value::Num(v, NODIM)
     }
@@ -464,7 +468,7 @@ impl Value {
         match self {
             Value::Num(_, d) | Value::Complex(_, _, d) => *d,
             Value::Mat(m) => m.dims,
-            Value::Str(_) => NODIM,
+            Value::Str(_) | Value::StrMat { .. } => NODIM,
         }
     }
     pub fn scalar(&self) -> Result<f64, String> {
@@ -484,7 +488,7 @@ impl Value {
                 Ok((z.re, z.im, m.dims))
             }
             Value::Mat(_) => Err("expected a number, got a matrix".into()),
-            Value::Str(_) => Err("expected a number, got a string".into()),
+            Value::Str(_) | Value::StrMat { .. } => Err("expected a number, got a string".into()),
         }
     }
     fn as_complex(&self) -> Result<Complex, String> {
@@ -510,12 +514,12 @@ impl Value {
         match self {
             Value::Num(v, _) | Value::Complex(v, _, _) => vec![*v],
             Value::Mat(m) => m.real_data(),
-            Value::Str(_) => vec![],
+            Value::Str(_) | Value::StrMat { .. } => vec![],
         }
     }
 
     pub fn real_vec(&self) -> Result<Vec<f64>, String> {
-        if self.is_complex() || matches!(self, Value::Str(_)) {
+        if self.is_complex() || matches!(self, Value::Str(_) | Value::StrMat { .. }) {
             return Err("expected real numeric values".into());
         }
         Ok(self.to_vec())
@@ -993,6 +997,12 @@ impl Parser {
             Some(Tok::Op("(")) => {
                 self.p += 1;
                 let e = self.expr()?;
+                if self.eat(",") {
+                    let mut items=vec![e];
+                    loop { items.push(self.expr()?); if !self.eat(",") {break;} }
+                    self.expect(")")?;
+                    return Ok(Expr::Matrix(vec![items]));
+                }
                 self.expect(")")?;
                 Ok(Expr::Paren(Box::new(e)))
             }
@@ -1938,6 +1948,11 @@ pub fn eval(e: &Expr, env: &Env) -> Result<Value, String> {
             }
         }
         Expr::Matrix(rows) => {
+            let values = rows.iter().flatten().map(|e| eval(e, env)).collect::<Result<Vec<_>,_>>()?;
+            if values.iter().any(|v| matches!(v, Value::Str(_))) {
+                let data = values.into_iter().map(|v| match v { Value::Str(s)=>Ok(s), _=>Err("string matrices require string elements".to_string()) }).collect::<Result<Vec<_>,_>>()?;
+                return Ok(Value::StrMat { rows: rows.len(), cols: rows[0].len(), data });
+            }
             let mut data = vec![];
             let mut dims: Option<Dims> = None;
             for r in rows {
@@ -1972,12 +1987,27 @@ pub fn eval(e: &Expr, env: &Env) -> Result<Value, String> {
             range_value(x0, st, x1, va.dims())
         }
         Expr::Index(base, idx) => {
+            let string_value = match unwrap_var_name(base).and_then(|n|env.get_var(n)) {
+                Some(Binding::Val(v @ Value::StrMat {..})) => Some(v.clone()),
+                Some(_) => None,
+                None => Some(eval(base, env)?),
+            };
+            if let Some(Value::StrMat { rows, cols, data }) = &string_value {
+                if idx.is_empty() || idx.len()>2 { return Err("expected one or two indices".into()); }
+                let check = |e: &Expr, limit: usize| -> Result<usize,String> {
+                    let x=eval(e,env)?.plain_scalar("index")?.round()-env.origin();
+                    if !x.is_finite() || x<0. || x>=limit as f64 { return Err("string matrix index out of bounds".into()); }
+                    Ok(x as usize)
+                };
+                let k=if idx.len()==1 && (*rows==1 || *cols==1) { check(&idx[0],data.len())? } else { check(&idx[0],*rows)?*cols+if idx.len()==2 {check(&idx[1],*cols)?} else {0} };
+                return Ok(Value::Str(data[k].clone()));
+            }
             let owned;
             let bound = unwrap_var_name(base).and_then(|name| env.get_var(name));
             let m = match bound {
                 Some(Binding::Val(Value::Mat(m))) => m,
                 _ => {
-                    owned = eval(base, env)?;
+                    owned = match string_value { Some(v)=>v, None=>eval(base, env)? };
                     let Value::Mat(m) = &owned else { return Err("only vectors and matrices can be indexed".into()); };
                     m
                 }
@@ -2036,7 +2066,7 @@ fn checked_program_value(flow: ProgFlow) -> Result<ProgFlow, String> {
             Value::Num(value, _) => value.is_finite(),
             Value::Complex(re, im, _) => re.is_finite() && im.is_finite(),
             Value::Mat(matrix) => matrix.complex_values().all(|z| z.re.is_finite() && z.im.is_finite()),
-            Value::Str(_) => true,
+            Value::Str(_) | Value::StrMat { .. } => true,
         },
         _ => true,
     };
@@ -3269,7 +3299,10 @@ fn call(name: &str, args: &[Expr], env: &Env) -> Result<Value, String> {
         _ => {}
     }
 
-    if vals.iter().any(|v| matches!(v, Value::Str(_))) {
+    if let [Value::StrMat { rows, cols, data }] = vals.as_slice() {
+        return match name { "rows"=>Ok(Value::num(*rows as f64)), "cols"=>Ok(Value::num(*cols as f64)), "length"=>Ok(Value::num(data.len() as f64)), _=>Err(format!("{name} expects numeric arguments")) };
+    }
+    if vals.iter().any(|v| matches!(v, Value::Str(_) | Value::StrMat { .. })) {
         return Err(format!("{name} expects numeric arguments"));
     }
     if vals.iter().any(Value::is_complex) && !matches!(
@@ -3294,7 +3327,7 @@ fn call(name: &str, args: &[Expr], env: &Env) -> Result<Value, String> {
             Value::Mat(m) => m.clone(),
             Value::Num(x, d) => Matrix::real(1, 1, vec![*x], *d),
             Value::Complex(re, im, d) => Matrix::from_complex(1, 1, [Complex::new(*re, *im)], *d, false),
-            Value::Str(_) => unreachable!("strings are rejected above"),
+            Value::Str(_) | Value::StrMat { .. } => unreachable!("strings are rejected above"),
         }
     };
     let column = |data: Vec<f64>, dims| {
@@ -6753,4 +6786,15 @@ mod comparison_worksheet_tests {
             }
         }
     }
+}
+
+#[cfg(test)]
+mod p4_tests {
+ use super::*;
+ #[test] fn strings_and_tuple() {
+ let env=Env::standard();
+ for (src,want) in [("[\"a\";\"b\"][0]","a"),("[\"a\",\"b\"][0,1]","b")] { assert!(matches!(eval(&parse_expr(src).unwrap(),&env).unwrap(),Value::Str(s) if s==want)); }
+ for (src,want) in [("rows([\"a\";\"b\"])",2.),("cols([\"a\";\"b\"])",1.),("length([\"a\";\"b\"])",2.)] { assert_eq!(eval(&parse_expr(src).unwrap(),&env).unwrap().scalar().unwrap(),want); }
+ assert_eq!(eval(&parse_expr("((1+2+3)/3,(4+5+6)/3)").unwrap(),&env).unwrap().to_vec(),vec![2.,5.]);
+ }
 }

@@ -258,6 +258,7 @@ pub fn formula(
                 Value::Num(x, _) => math::fmt_num_text(*x, dec),
                 Value::Complex(a, b, _) => math::fmt_complex(*a, *b, dec),
                 Value::Str(s) => math::quote_string(s),
+                Value::StrMat {..} => shown.value.string_matrix_text(),
                 _ => unreachable!(),
             };
             if let Some((lhs, _)) = formula.rsplit_once('=') {

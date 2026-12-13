@@ -112,6 +112,7 @@ pub(super) fn write_equation(
                 Value::Num(x, _) => m.operator(&math::fmt_num_text(*x, decimals)),
                 Value::Complex(a, b, _) => m.operator(&math::fmt_complex(*a, *b, decimals)),
                 Value::Str(s) => m.literal(&math::quote_string(s)),
+                Value::StrMat {..} => m.literal(&shown.value.string_matrix_text()),
                 Value::Mat(_) => unreachable!(),
             }
         }

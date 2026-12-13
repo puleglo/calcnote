@@ -125,13 +125,70 @@ fn battle(n: usize) -> Vec<f64> {
         })
         .collect()
 }
+// Sparse elimination selects the same independent reflected rows without dense
+// orthogonalization or an explicit inverse. Each elimination records its RHS update.
+struct Boundary {
+    rows: Vec<Vec<(usize, f64)>>,
+    triangular: Vec<Vec<(usize, f64)>>,
+    updates: Vec<Vec<(usize, f64)>>,
+    pivots: Vec<usize>,
+}
+impl Boundary {
+    fn new(n: usize, a: &[f64], b: &[f64]) -> Result<Self, String> {
+        let mut out = Self { rows: vec![], triangular: vec![], updates: vec![], pivots: vec![] };
+
+        for high in [false, true, false] {
+            for i in 0..n {
+                if out.rows.len() == n || (!high && out.rows.len() == n/2) { break; }
+                let mut row = std::collections::BTreeMap::new();
+                for j in 0..a.len() {
+                    let k = (2*i as isize+j as isize-(a.len()/2-1) as isize).rem_euclid(2*n as isize) as usize;
+                    let k = if k<n {k} else {2*n-1-k};
+                    *row.entry(k).or_insert(0.0) += if high { b[b.len()-1-j]*if j%2==0 {1.} else {-1.} } else {a[j]};
+                }
+                let original = row.iter().map(|(&k,&v)|(k,v)).collect();
+                let mut updates = vec![];
+                for (owner,basis) in out.triangular.iter().enumerate() {
+                    let pivot=out.pivots[owner];
+                    let value=row.remove(&pivot).unwrap_or(0.);
+                    if value.abs()<1e-14 {continue;}
+                    let factor=value/basis[0].1;
+                    updates.push((owner,factor));
+                    for &(k,v) in &basis[1..] { *row.entry(k).or_insert(0.)-=factor*v; }
+                }
+                row.retain(|_,v|v.abs()>1e-12);
+                if let Some((&pivot,&value))=row.iter().max_by(|a,b|a.1.abs().total_cmp(&b.1.abs())) {
+                    row.remove(&pivot);
+                    let mut basis=vec![(pivot,value)]; basis.extend(row);
+                    out.rows.push(original); out.pivots.push(pivot);
+                    out.updates.push(updates); out.triangular.push(basis);
+                }
+            }
+        }
+        if out.rows.len()!=n { return Err("symmetric filter bank is rank deficient".into()); }
+        Ok(out)
+    }
+    fn apply(&self, x: &mut [f64], inverse: bool) {
+        if !inverse {
+            let y: Vec<f64> = self.rows.iter().map(|r| r.iter().map(|&(k,v)|v*x[k]).sum()).collect();
+            x.copy_from_slice(&y);
+        } else {
+            let mut rhs=x.to_vec();
+            for (i,ops) in self.updates.iter().enumerate() {
+                for &(j,f) in ops { rhs[i]-=f*rhs[j]; }
+            }
+            for i in (0..rhs.len()).rev() {
+                let row=&self.triangular[i];
+                x[self.pivots[i]]=(rhs[i]-row[1..].iter().map(|&(k,v)|v*x[k]).sum::<f64>())/row[0].1;
+            }
+        }
+    }
+}
 struct Bank {
     a: Vec<f64>,
     b: Vec<f64>,
     symmetric: bool,
-    boundary: std::cell::RefCell<
-        std::collections::HashMap<usize, (nalgebra::DMatrix<f64>, nalgebra::DMatrix<f64>)>,
-    >,
+    boundary: std::cell::RefCell<std::collections::HashMap<usize, Boundary>>,
 }
 impl Bank {
     fn from(v: &Value) -> Result<Self, String> {
@@ -162,72 +219,9 @@ impl Bank {
     fn step(&self, x: &mut [f64], inverse: bool) -> Result<(), String> {
         let n = x.len();
         if self.symmetric {
-            // Select a critically sampled independent boundary basis from the
-            // symmetric-extension analysis rows. Interior filters are unchanged.
             let mut cache = self.boundary.borrow_mut();
-            if !cache.contains_key(&n) {
-                let pair = (|| -> Result<_, String> {
-                    let mut rows: Vec<Vec<f64>> = Vec::new();
-                    let mut orth: Vec<Vec<f64>> = Vec::new();
-                    let reflect = |k: isize| {
-                        let k = k.rem_euclid(2 * n as isize) as usize;
-                        if k < n { k } else { 2 * n - 1 - k }
-                    };
-                    for high in [false, true, false] {
-                        for i in 0..n {
-                            if rows.len() == n || (!high && rows.len() == n / 2) {
-                                break;
-                            }
-                            let mut row = vec![0.; n];
-                            for j in 0..self.a.len() {
-                                let v = if high {
-                                    self.b[self.b.len() - 1 - j] * if j % 2 == 0 { 1. } else { -1. }
-                                } else {
-                                    self.a[j]
-                                };
-                                row[reflect(
-                                    2 * i as isize + j as isize - (self.a.len() / 2 - 1) as isize,
-                                )] += v;
-                            }
-                            let mut q = row.clone();
-                            for _ in 0..2 {
-                                for u in &orth {
-                                    let dot = q.iter().zip(u).map(|(a, b)| a * b).sum::<f64>();
-                                    for (a, b) in q.iter_mut().zip(u) {
-                                        *a -= dot * b;
-                                    }
-                                }
-                            }
-                            let norm = q.iter().map(|x| x * x).sum::<f64>().sqrt();
-                            if norm > 1e-10 {
-                                for x in &mut q {
-                                    *x /= norm;
-                                }
-                                orth.push(q);
-                                rows.push(row);
-                            }
-                        }
-                    }
-                    if rows.len() != n {
-                        return Err("symmetric filter bank is rank deficient".into());
-                    }
-                    let a = nalgebra::DMatrix::from_fn(n, n, |i, j| rows[i][j]);
-                    let inverse = a
-                        .clone()
-                        .try_inverse()
-                        .ok_or("singular symmetric boundary bank")?;
-                    Ok((a, inverse))
-                })()?;
-                cache.insert(n, pair);
-            }
-            let (analysis, synthesis) = cache.get(&n).unwrap();
-            let input = nalgebra::DVector::from_column_slice(x);
-            let y = if inverse {
-                &*synthesis * input
-            } else {
-                &*analysis * input
-            };
-            x.copy_from_slice(y.as_slice());
+            if !cache.contains_key(&n) { cache.insert(n, Boundary::new(n, &self.a, &self.b)?); }
+            cache[&n].apply(x, inverse);
             return Ok(());
         }
         let half = n / 2;
@@ -275,10 +269,11 @@ fn block(
     };
     let colpass = |d: &mut [f64]| -> Result<(), String> {
         if h > 1 {
+            let mut x = vec![0.; h];
             for j in c..c + w {
-                let mut x = (r..r + h).map(|i| d[i * cols + j]).collect::<Vec<_>>();
+                for (k,i) in (r..r+h).enumerate() { x[k]=d[i*cols+j]; }
                 b.step(&mut x, inv)?;
-                for (i, x) in (r..r + h).zip(x) {
+                for (i, &x) in (r..r + h).zip(&x) {
                     d[i * cols + j] = x;
                 }
             }
@@ -422,10 +417,11 @@ fn run(name: &str, a: &[Value]) -> Result<Value, String> {
             if (v.rows, v.cols) != (h, w) || v.dims != m.dims {
                 return Err("replacement shape or units mismatch".into());
             }
-            let mut d = m.real_data().clone();
+            let mut d = m.real_data();
+            let replacement = v.real_data();
             for i in 0..h {
                 d[(r * h + i) * m.cols + c * w..(r * h + i) * m.cols + (c + 1) * w]
-                    .copy_from_slice(&v.real_data()[i * w..(i + 1) * w]);
+                    .copy_from_slice(&replacement[i * w..(i + 1) * w]);
             }
             Ok(Value::Mat(Matrix::real(m.rows, m.cols, d, m.dims)))
         }
@@ -550,6 +546,27 @@ fn transform(name: &str, a: &[Value]) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn large_symmetric_roundtrip() {
+        let start=std::time::Instant::now();
+        let x=v(4096); let f=spline(3,3).unwrap();
+        let y=transform("dwts", &[x.clone(),Value::num(4.),f.clone()]).unwrap();
+        let z=transform("idwts", &[y,Value::num(4.),f]).unwrap();
+        for (a,b) in x.to_vec().iter().zip(z.to_vec()) { assert!((a-b).abs()<1e-7); }
+        eprintln!("4096 symmetric roundtrip: {:?}",start.elapsed());
+    }
+    #[test]
+    fn symmetric_2d_subband_roundtrip() {
+        let x=output(128,256,(0..128*256).map(|i|(i as f64*0.01).sin()).collect());
+        let f=spline(3,3).unwrap();
+        let y=transform("dwts",&[x.clone(),Value::num(4.),f.clone()]).unwrap();
+        let mut args=vec![y.clone(),Value::num(2.),Value::num(1.),Value::num(2.)];
+        args.push(run("get_subband2d",&args).unwrap());
+        let replaced=run("put_subband2d",&args).unwrap();
+        assert_eq!(y.to_vec(),replaced.to_vec());
+        let z=transform("idwts",&[replaced,Value::num(4.),f]).unwrap();
+        for (a,b) in x.to_vec().iter().zip(z.to_vec()) {assert!((a-b).abs()<1e-8);}
+    }
     #[test]
     fn symmetric_roundtrips() {
         for f in [

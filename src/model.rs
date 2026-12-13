@@ -470,7 +470,7 @@ fn value_is_finite(v: &Value) -> bool {
                 && m.real_data().iter().all(|x| x.is_finite())
                 && m.imag_data().as_ref().is_none_or(|im| im.iter().all(|x| x.is_finite()))
         }
-        Value::Str(_) => true,
+        Value::Str(_) | Value::StrMat {..} => true,
     }
 }
 
@@ -612,6 +612,7 @@ pub fn value_text(v: &Value, decimals: usize) -> String {
         Value::Num(x, _) => format!("{}{u}", math::fmt_num_text(*x, decimals)),
         Value::Complex(re, im, _) => format!("{}{u}", math::fmt_complex(*re, *im, decimals)),
         Value::Str(s) => math::quote_string(s),
+        Value::StrMat {..} => v.string_matrix_text(),
         Value::Mat(m) => {
             if m.is_complex() {
                 let rows = (0..m.rows).map(|r| {
