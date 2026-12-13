@@ -1179,7 +1179,18 @@ pub enum Binding {
 pub struct UserFunc {
     pub params: Vec<String>,
     pub body: Expr,
-    pub env: Env,
+    pub env: Rc<Env>,
+    pub self_name: Option<String>,
+}
+
+impl UserFunc {
+    pub fn new(params: Vec<String>, body: Expr, env: &Env) -> Self {
+        Self { params, body, env: env.snapshot_for_closure(), self_name: None }
+    }
+
+    pub fn new_named(name: String, params: Vec<String>, body: Expr, env: &Env) -> Self {
+        Self { params, body, env: env.snapshot_for_closure(), self_name: Some(name) }
+    }
 }
 
 #[derive(Clone, Default)]
@@ -1191,17 +1202,106 @@ pub struct Env {
     pub base_dir: Option<PathBuf>,
     pub(crate) file_writes_disabled: bool,
     pub trace_log: Rc<std::cell::RefCell<Vec<(String, String)>>>,
+    pub(crate) parent: Option<Rc<Env>>,
+    pub(crate) call_frame: Option<(Rc<UserFunc>, Vec<Binding>)>,
 }
 
 impl Env {
+    pub fn snapshot_for_closure(&self) -> Rc<Env> {
+        Rc::new(Env {
+            vars: self.vars.clone(),
+            symbolic_defs: HashMap::new(),
+            funcs: self.funcs.clone(),
+            solve_constraints: self.solve_constraints.clone(),
+            base_dir: self.base_dir.clone(),
+            file_writes_disabled: self.file_writes_disabled,
+            trace_log: self.trace_log.clone(),
+            parent: self.parent.clone(),
+            call_frame: self.call_frame.clone(),
+        })
+    }
+
+    pub fn child_of(parent: Rc<Env>, trace_log: Rc<std::cell::RefCell<Vec<(String, String)>>>) -> Env {
+        let file_writes_disabled = parent.file_writes_disabled;
+        let solve_constraints = parent.solve_constraints.clone();
+        Env {
+            vars: HashMap::new(),
+            symbolic_defs: HashMap::new(),
+            funcs: HashMap::new(),
+            solve_constraints,
+            base_dir: None,
+            file_writes_disabled,
+            trace_log,
+            parent: Some(parent),
+            call_frame: None,
+        }
+    }
+
+    pub(crate) fn effective_base_dir(&self) -> Option<&std::path::Path> {
+        if let Some(b) = &self.base_dir {
+            return Some(b.as_path());
+        }
+        self.parent.as_deref().and_then(|p| p.effective_base_dir())
+    }
+
+    pub fn get_var(&self, name: &str) -> Option<&Binding> {
+        if !self.vars.is_empty() {
+            if let Some(b) = self.vars.get(name) {
+                return Some(b);
+            }
+        }
+        if let Some((f, args)) = &self.call_frame {
+            for (p, b) in f.params.iter().zip(args.iter()) {
+                if p == name {
+                    return Some(b);
+                }
+            }
+        }
+        self.parent.as_deref().and_then(|p| p.get_var(name))
+    }
+
+    pub fn has_func(&self, name: &str) -> bool {
+        if !self.funcs.is_empty() && self.funcs.contains_key(name) {
+            return true;
+        }
+        if let Some((f, args)) = &self.call_frame {
+            if f.self_name.as_deref() == Some(name) {
+                return true;
+            }
+            for (p, b) in f.params.iter().zip(args.iter()) {
+                if p == name && matches!(b, Binding::Func(_)) {
+                    return true;
+                }
+            }
+        }
+        self.parent.as_deref().is_some_and(|p| p.has_func(name))
+    }
+
     pub fn get_func(&self, name: &str) -> Option<Rc<UserFunc>> {
-        if let Some(f) = self.funcs.get(name) {
-            return Some(f.clone());
+        if !self.funcs.is_empty() {
+            if let Some(f) = self.funcs.get(name) {
+                return Some(f.clone());
+            }
         }
-        if let Some(Binding::Func(f)) = self.vars.get(name) {
-            return Some(f.clone());
+        if let Some((f, args)) = &self.call_frame {
+            for (p, b) in f.params.iter().zip(args.iter()) {
+                if p == name {
+                    if let Binding::Func(uf) = b {
+                        return Some(uf.clone());
+                    }
+                    return None;
+                }
+            }
+            if f.self_name.as_deref() == Some(name) {
+                return Some(f.clone());
+            }
         }
-        None
+        if !self.vars.is_empty() {
+            if let Some(Binding::Func(f)) = self.vars.get(name) {
+                return Some(f.clone());
+            }
+        }
+        self.parent.as_deref().and_then(|p| p.get_func(name))
     }
 
     pub fn standard() -> Env {
@@ -1220,14 +1320,14 @@ impl Env {
     }
 
     pub fn origin(&self) -> f64 {
-        match self.vars.get("ORIGIN") {
+        match self.get_var("ORIGIN") {
             Some(Binding::Val(v)) => v.scalar().unwrap_or(0.0),
             _ => 0.0,
         }
     }
 
     pub fn tol(&self) -> f64 {
-        match self.vars.get("TOL") {
+        match self.get_var("TOL") {
             Some(Binding::Val(v)) => {
                 let t = v.scalar().unwrap_or(0.001);
                 if t.is_finite() && t > 0.0 { t } else { 0.001 }
@@ -1659,17 +1759,17 @@ pub fn eval(e: &Expr, env: &Env) -> Result<Value, String> {
         Expr::Num(v) => Ok(Value::num(*v)),
         Expr::Imag(v) => Ok(Value::Complex(0.0, *v, NODIM)),
         Expr::Str(s) => Ok(Value::Str(s.clone())),
-        Expr::Var(n) => match env.vars.get(n) {
+        Expr::Var(n) => match env.get_var(n) {
             Some(Binding::Val(v)) => Ok(v.clone()),
             Some(Binding::Func(_)) => Err(format!("{n} is a function; call it like {n}(x)")),
             None => {
                 let g = greek(n);
                 if g != n.as_str() {
-                    if let Some(Binding::Val(v)) = env.vars.get(g) {
+                    if let Some(Binding::Val(v)) = env.get_var(g) {
                         return Ok(v.clone());
                     }
                 }
-                if env.funcs.contains_key(n) {
+                if env.has_func(n) {
                     return Err(format!("{n} is a function; call it like {n}(x)"));
                 }
                 Err(format!("{n} is not defined"))
@@ -1817,7 +1917,7 @@ pub fn eval(e: &Expr, env: &Env) -> Result<Value, String> {
         }
         Expr::Index(base, idx) => {
             let owned;
-            let bound = unwrap_var_name(base).and_then(|name| env.vars.get(name));
+            let bound = unwrap_var_name(base).and_then(|name| env.get_var(name));
             let m = match bound {
                 Some(Binding::Val(Value::Mat(m))) => m,
                 _ => {
@@ -2077,7 +2177,7 @@ pub fn assign_index(name: &str, indices: &[Expr], expr: &Expr, env: &mut Env) ->
         return Err("assignment requires a nonempty index".into());
     }
 
-    let mut mat = match env.vars.get(name) {
+    let mut mat = match env.get_var(name) {
         Some(Binding::Val(Value::Mat(m))) => m.clone(),
         _ => Matrix { rows: 0, cols: 0, data: vec![], dims: NODIM, imag: None, range: false },
     };
@@ -2313,24 +2413,21 @@ fn special(name: &str, args: &[Expr], env: &Env) -> Option<Result<Value, String>
             let dx = va.dims();
             let (a, b) = (va.scalar()?, vb.scalar()?);
             let mut local = env.clone();
+            local.vars.insert(var.clone(), Binding::Val(Value::Num(0.5 * (a + b), dx)));
             let mut f = |x: f64| -> Result<Value, String> {
-                local.vars.insert(var.clone(), Binding::Val(Value::Num(x, dx)));
+                if let Some(Binding::Val(Value::Num(v, _))) = local.vars.get_mut(&var) {
+                    *v = x;
+                }
                 eval(&args[0], &local)
             };
-            let first = f(a)?;
-            let fd = first.dims();
-            let tol = env.tol().min(1e-6);
-            let mut n = (400.0 * (1e-6 / tol).powf(0.25)).clamp(400.0, 20000.0) as usize;
-            if n % 2 == 1 {
-                n += 1;
+            let mid = f(0.5 * (a + b))?;
+            let fd = mid.dims();
+            if a == b {
+                return Ok(Value::Num(0.0, dims_add(&fd, &dx, 1.0)));
             }
-            let h = (b - a) / n as f64;
-            let mut s = first.scalar()? + f(b)?.scalar()?;
-            for k in 1..n {
-                let w = if k % 2 == 1 { 4.0 } else { 2.0 };
-                s += w * f(a + h * k as f64)?.scalar()?;
-            }
-            Ok(Value::Num(s * h / 3.0, dims_add(&fd, &dx, 1.0)))
+            let tol = (env.tol() * 0.01).clamp(1e-12, 1e-4);
+            let val = integrate_gk15(a, b, tol, &mut |x| f(x)?.scalar())?;
+            Ok(Value::Num(val, dims_add(&fd, &dx, 1.0)))
         })(),
         "deriv" if args.len() == 3 => (|| {
             let var = bound_var(&args[1])?;
@@ -2342,7 +2439,13 @@ fn special(name: &str, args: &[Expr], env: &Env) -> Option<Result<Value, String>
             let hi = f(x + h)?;
             let lo = f(x - h)?;
             let fd = hi.dims();
-            Ok(Value::Num((hi.scalar()? - lo.scalar()?) / (2.0 * h), dims_add(&fd, &dx, -1.0)))
+            let out_dims = dims_add(&fd, &dx, -1.0);
+            if matches!(hi, Value::Complex(..)) || matches!(lo, Value::Complex(..)) {
+                let d = (hi.as_complex()? - lo.as_complex()?) * Complex::new(1.0 / (2.0 * h), 0.0);
+                Ok(Value::from_complex(d, out_dims))
+            } else {
+                Ok(Value::Num((hi.scalar()? - lo.scalar()?) / (2.0 * h), out_dims))
+            }
         })(),
         "deriv" if args.len() == 4 => (|| {
             let var = bound_var(&args[1])?;
@@ -2358,13 +2461,25 @@ fn special(name: &str, args: &[Expr], env: &Env) -> Option<Result<Value, String>
         "linfit" => fit_basis(args, env),
         "matrix" => generate_matrix(args, env),
         "CreateMesh" => create_mesh(args, env),
-        "root" if args.len() == 3 || args.len() == 4 => (|| {
+        "root" if args.len() == 2 || args.len() == 3 || args.len() == 4 => (|| {
             let var = bound_var(&args[1])?;
-            let v0 = eval(&args[2], env)?;
+            let v0 = if args.len() == 2 {
+                match env.get_var(&var) {
+                    Some(Binding::Val(v)) => v.clone(),
+                    _ => return Err(format!("guess value for {var} is not defined")),
+                }
+            } else {
+                eval(&args[2], env)?
+            };
             let dx = v0.dims();
-            let tol = env.tol().min(1e-10).max(1e-14);
-            let f = |x: f64| -> Result<f64, String> {
-                eval(&args[0], &with_var(env, &var, Value::Num(x, dx)))?.scalar()
+            let tol = (env.tol() * 1e-4).clamp(1e-12, 1e-7);
+            let mut local = env.clone();
+            local.vars.insert(var.clone(), Binding::Val(Value::Num(0.0, dx)));
+            let mut f = |x: f64| -> Result<f64, String> {
+                if let Some(Binding::Val(Value::Num(v, _))) = local.vars.get_mut(&var) {
+                    *v = x;
+                }
+                eval(&args[0], &local)?.scalar()
             };
             if args.len() == 4 {
                 // Bisection between two bounds.
@@ -2393,21 +2508,30 @@ fn special(name: &str, args: &[Expr], env: &Env) -> Option<Result<Value, String>
             let mut x0 = v0.scalar()?;
             let mut x1 = x0 + 1e-4 * x0.abs().max(1.0);
             let (mut f0, mut f1) = (f(x0)?, f(x1)?);
+            let accept_tol = env.tol().min(1e-6).max(1e-12);
             for _ in 0..200 {
                 if f1.abs() < tol {
                     break;
                 }
                 let den = f1 - f0;
-                if den == 0.0 {
+                if den == 0.0 || !den.is_finite() {
                     break;
                 }
                 let x2 = x1 - f1 * (x1 - x0) / den;
+                if !x2.is_finite() {
+                    x1 = x2;
+                    break;
+                }
+                let step = (x2 - x1).abs();
                 x0 = x1;
                 f0 = f1;
                 x1 = x2;
                 f1 = f(x1)?;
+                if step < 1e-12 * (1.0 + x1.abs()) && f1.abs() <= accept_tol * (1.0 + f0.abs()) {
+                    break;
+                }
             }
-            if !x1.is_finite() || f1.abs() > env.tol().min(1e-6) * (1.0 + f0.abs()) {
+            if !x1.is_finite() || f1.abs() > accept_tol * (1.0 + f0.abs()) {
                 return Err("no root found near the guess".into());
             }
             Ok(Value::Num(x1, dx))
@@ -2461,8 +2585,7 @@ fn named_call(arg: &Expr, arity: usize, env: &Env) -> Result<String, String> {
 
 fn sample_user_function(name: &str, values: &[Value], env: &Env) -> Result<Value, String> {
     let function = env.get_func(name).ok_or_else(|| format!("{name} is not a user-defined function"))?;
-    let mut local = function.env.clone();
-    local.trace_log = env.trace_log.clone();
+    let mut local = Env::child_of(function.env.clone(), env.trace_log.clone());
     local.funcs.insert(name.into(), function.clone());
     for (param, value) in function.params.iter().zip(values) {
         local.vars.insert(param.clone(), Binding::Val(value.clone()));
@@ -2729,14 +2852,14 @@ fn solve_ode_rk4(args: &[Expr], env: &Env) -> Result<Value, String> {
         .ok_or_else(|| "rkfixed 5th argument must be a derivative function name D(t, y)".to_string())?;
     let func = match env.get_func(fn_name) {
         Some(f) => f,
-        None if env.vars.contains_key(fn_name) => return Err(format!("{fn_name} is not a function")),
+        None if env.get_var(fn_name).is_some() => return Err(format!("{fn_name} is not a function")),
         None => return Err(format!("{fn_name} is not defined")),
     };
     if func.params.len() != 2 {
         return Err(format!("{fn_name} must take 2 arguments: {fn_name}(t, y)"));
     }
 
-    let mut f_env = func.env.clone();
+    let mut f_env = Env::child_of(func.env.clone(), env.trace_log.clone());
     f_env.funcs.insert(fn_name.to_string(), func.clone());
     let eval_deriv = |t: f64, y: &[f64], f_env: &mut Env| -> Result<Vec<f64>, String> {
         let y_mat = Matrix { rows: m, cols: 1, data: y.to_vec(), dims: NODIM, imag: None, range: false };
@@ -2799,19 +2922,21 @@ fn call(name: &str, args: &[Expr], env: &Env) -> Result<Value, String> {
         if f.params.len() != args.len() {
             return Err(format!("{name} takes {} argument(s)", f.params.len()));
         }
-        let mut fe = f.env.clone();
-        fe.trace_log = env.trace_log.clone();
-        // Let the function call itself.
-        fe.funcs.insert(name.to_string(), f.clone());
-        for (p, a) in f.params.iter().zip(args) {
+        let mut bound_args = Vec::with_capacity(args.len());
+        for a in args {
             if let Some(vn) = unwrap_var_name(a) {
                 if let Some(uf) = env.get_func(vn) {
-                    fe.funcs.insert(p.clone(), uf);
+                    bound_args.push(Binding::Func(uf));
                     continue;
                 }
             }
-            fe.vars.insert(p.clone(), Binding::Val(eval(a, env)?));
+            bound_args.push(Binding::Val(eval(a, env)?));
         }
+        let mut fe = Env::child_of(f.env.clone(), env.trace_log.clone());
+        if f.self_name.as_deref() != Some(name) {
+            fe.funcs.insert(name.to_string(), f.clone());
+        }
+        fe.call_frame = Some((f.clone(), bound_args));
         return eval(&f.body, &fe);
     }
 
@@ -3895,7 +4020,7 @@ fn call(name: &str, args: &[Expr], env: &Env) -> Result<Value, String> {
             Ok(column(vec![x.hypot(y), y.atan2(x)], NODIM))
         }
         _ => {
-            if let Some(Binding::Val(v)) = env.vars.get(name) {
+            if let Some(Binding::Val(v)) = env.get_var(name) {
                 if vals.len() == 1 {
                     // `a(b)` where `a` is a value: multiplication.
                     return mul(v, &vals[0]);
@@ -4542,7 +4667,7 @@ fn nonlinear_fit(name: &str, x: &[f64], y: &[f64], guess: Option<&[f64]>) -> Res
         if guess.len() != 3 || !guess.iter().all(|v| v.is_finite()) {
             return Err(format!("{name} needs a finite three-element guess"));
         }
-        let (parameters, cost, _) = levenberg_marquardt(guess.to_vec(), 300, residuals)?;
+        let (parameters, cost, _, _) = levenberg_marquardt(guess.to_vec(), 300, residuals)?;
         return if cost.is_finite() { Ok(parameters) } else { Err(format!("{name} residuals overflowed")) };
     }
 
@@ -4561,7 +4686,7 @@ fn nonlinear_fit(name: &str, x: &[f64], y: &[f64], guess: Option<&[f64]>) -> Res
             continue;
         }
         let Ok(linear) = least_squares(design, x.len(), 2, y) else { continue };
-        let Ok((params, cost, max_r)) = levenberg_marquardt(vec![linear[0], b, linear[1]], 300, residuals) else {
+        let Ok((params, cost, max_r, _)) = levenberg_marquardt(vec![linear[0], b, linear[1]], 300, residuals) else {
             continue;
         };
         if cost.is_finite() && best.as_ref().is_none_or(|(_, previous)| cost < *previous) {
@@ -4860,17 +4985,102 @@ fn residual_cost(r: &[f64]) -> (f64, f64) {
     (0.5 * s, max_r)
 }
 
+fn integrate_gk15(
+    a: f64,
+    b: f64,
+    tol: f64,
+    f: &mut impl FnMut(f64) -> Result<f64, String>,
+) -> Result<f64, String> {
+    const XGK: [f64; 8] = [
+        0.0,
+        0.207_784_955_007_898_47,
+        0.405_845_151_377_397_17,
+        0.586_087_235_467_691_13,
+        0.741_531_185_599_394_44,
+        0.864_864_423_359_769_07,
+        0.949_107_912_342_758_52,
+        0.991_455_371_120_812_64,
+    ];
+    const WGK: [f64; 8] = [
+        0.209_482_141_084_727_83,
+        0.204_432_940_075_298_89,
+        0.190_350_578_064_785_41,
+        0.169_004_726_639_267_90,
+        0.140_653_259_715_525_92,
+        0.104_790_010_322_250_18,
+        0.063_092_092_629_978_55,
+        0.022_935_322_010_529_22,
+    ];
+    const WG: [f64; 4] = [
+        0.417_959_183_673_469_39,
+        0.381_830_050_505_118_94,
+        0.279_705_391_489_276_67,
+        0.129_484_966_168_869_69,
+    ];
+    const MAX_DEPTH: usize = 10;
+    const MAX_EVALS: usize = 1500;
+
+    fn eval_panel(
+        a: f64,
+        b: f64,
+        f: &mut impl FnMut(f64) -> Result<f64, String>,
+        evals: &mut usize,
+    ) -> Result<(f64, f64), String> {
+        let mid = 0.5 * (a + b);
+        let half = 0.5 * (b - a);
+        let fm = f(mid)?;
+        *evals += 1;
+        let mut res_k = WGK[0] * fm;
+        let mut res_g = WG[0] * fm;
+        for k in 1..8 {
+            let dx = half * XGK[k];
+            let sum = f(mid - dx)? + f(mid + dx)?;
+            *evals += 2;
+            res_k += WGK[k] * sum;
+            if k % 2 == 0 {
+                res_g += WG[k / 2] * sum;
+            }
+        }
+        let ik = res_k * half;
+        let ig = res_g * half;
+        Ok((ik, (ik - ig).abs()))
+    }
+
+    fn recurse(
+        a: f64,
+        b: f64,
+        tol: f64,
+        depth: usize,
+        evals: &mut usize,
+        f: &mut impl FnMut(f64) -> Result<f64, String>,
+    ) -> Result<f64, String> {
+        let (ik, err) = eval_panel(a, b, f, evals)?;
+        if err <= tol * (1.0 + ik.abs()) || depth >= MAX_DEPTH || *evals >= MAX_EVALS {
+            return Ok(ik);
+        }
+        let mid = 0.5 * (a + b);
+        let left = recurse(a, mid, tol * 0.5, depth + 1, evals, f)?;
+        let right = recurse(mid, b, tol * 0.5, depth + 1, evals, f)?;
+        Ok(left + right)
+    }
+
+    let mut evals = 0usize;
+    recurse(a, b, tol, 0, &mut evals, f)
+}
+
 fn levenberg_marquardt(
     mut x: Vec<f64>, max_iters: usize,
     eval_res: impl Fn(&[f64]) -> Result<Vec<f64>, String>,
-) -> Result<(Vec<f64>, f64, f64), String> {
+) -> Result<(Vec<f64>, f64, f64, bool), String> {
     let n = x.len();
     let mut r = eval_res(&x)?;
     let (mut cost, mut max_r) = residual_cost(&r);
     let m = r.len();
     let mut lambda = 1e-3f64;
+    let mut stationary = false;
     for _ in 0..max_iters {
         if max_r < 1e-12 {
+            stationary = true;
             break;
         }
         let mut jac = vec![0.0; m * n];
@@ -4906,6 +5116,11 @@ fn levenberg_marquardt(
             }
             g[i] = -(0..m).map(|k| jac[k * n + i] * r[k]).sum::<f64>();
         }
+        let g_max = g.iter().map(|v| v.abs()).fold(0.0_f64, f64::max);
+        if g_max < 1e-8 * (1.0 + cost) {
+            stationary = true;
+            break;
+        }
         let mut accepted = false;
         for _ in 0..15 {
             let mut mat_a = jtj.clone();
@@ -4920,14 +5135,17 @@ fn levenberg_marquardt(
                     if let Ok(r_new) = eval_res(&x_new) {
                         let (c_new, mr_new) = residual_cost(&r_new);
                         if c_new < cost && c_new.is_finite() {
+                            let dc = (cost - c_new).abs();
                             x = x_new;
                             r = r_new;
                             cost = c_new;
                             max_r = mr_new;
                             lambda = (lambda * 0.3).max(1e-12);
                             accepted = true;
-                            if step_norm < 1e-13 * (1.0 + x_norm) {
-                                return Ok((x, cost, max_r));
+                            if step_norm < 1e-10 * (1.0 + x_norm)
+                                || (dc < 1e-12 * (1.0 + cost) && step_norm < 1e-7 * (1.0 + x_norm))
+                            {
+                                return Ok((x, cost, max_r, true));
                             }
                             break;
                         }
@@ -4943,7 +5161,7 @@ fn levenberg_marquardt(
             break;
         }
     }
-    Ok((x, cost, max_r))
+    Ok((x, cost, max_r, stationary))
 }
 
 fn nelder_mead(
@@ -4964,7 +5182,7 @@ fn nelder_mead(
         if target.is_some_and(|target| simp[0].1 < target) {
             break;
         }
-        if target.is_none() && simp[1..].iter().all(|(point, _)| {
+        if simp[1..].iter().all(|(point, _)| {
             point.iter().zip(&simp[0].0).all(|(a, b)| (a - b).abs() <= 1e-10 * b.abs().max(1.0))
         }) {
             break;
@@ -5106,7 +5324,7 @@ fn solve_block(args: &[Expr], env: &Env, is_minerr: bool) -> Result<Value, Strin
     for a in args {
         if let Expr::Index(base, idx_exprs) = a {
             let name = bound_var(base)?;
-            let mat = match env.vars.get(&name) {
+            let mat = match env.get_var(&name) {
                 Some(Binding::Val(Value::Mat(m))) if !m.is_complex() => m,
                 Some(Binding::Val(Value::Mat(_))) => return Err(format!("{name} must be a real matrix")),
                 Some(Binding::Val(Value::Num(..))) => {
@@ -5143,7 +5361,7 @@ fn solve_block(args: &[Expr], env: &Env, is_minerr: bool) -> Result<Value, Strin
             continue;
         }
         let name = bound_var(a)?;
-        let val = match env.vars.get(&name) {
+        let val = match env.get_var(&name) {
             Some(Binding::Val(v)) => v,
             _ => return Err(format!("guess value for {name} is not defined")),
         };
@@ -5178,6 +5396,11 @@ fn solve_block(args: &[Expr], env: &Env, is_minerr: bool) -> Result<Value, Strin
         for s in &slots {
             let slice = &x[s.offset..s.offset + s.len];
             if let Some((ri, ci)) = s.elem_idx {
+                if !local.vars.contains_key(&s.name) {
+                    if let Some(b) = local.get_var(&s.name).cloned() {
+                        local.vars.insert(s.name.clone(), b);
+                    }
+                }
                 if let Some(Binding::Val(Value::Mat(m))) = local.vars.get_mut(&s.name) {
                     if ri < m.rows && ci < m.cols {
                         m.data[ri * m.cols + ci] = slice[0];
@@ -5201,9 +5424,9 @@ fn solve_block(args: &[Expr], env: &Env, is_minerr: bool) -> Result<Value, Strin
         Ok(res)
     };
 
-    let (mut best_x, mut best_cost, mut best_max_r) = levenberg_marquardt(x0, 200, eval_res)?;
+    let (mut best_x, mut best_cost, mut best_max_r, stationary) = levenberg_marquardt(x0, 200, eval_res)?;
     let tol = env.tol().max(1e-9);
-    if best_max_r > tol {
+    if best_max_r > tol && !(is_minerr && stationary) {
         // Fallback Nelder-Mead simplex search (breaks symmetry traps and handles non-smooth constraints).
         let obj = |x: &[f64]| -> f64 {
             match eval_res(x) {
@@ -5216,7 +5439,7 @@ fn solve_block(args: &[Expr], env: &Env, is_minerr: bool) -> Result<Value, Strin
         };
         let (candidate, candidate_cost) = nelder_mead(&best_x, best_cost, obj, 500, Some(1e-24));
         if candidate_cost < best_cost {
-            if let Ok((lx, lc, lmr)) = levenberg_marquardt(candidate.clone(), 120, eval_res) {
+            if let Ok((lx, lc, lmr, _)) = levenberg_marquardt(candidate.clone(), 120, eval_res) {
                 if lc < best_cost {
                     best_x = lx;
                     best_cost = lc;
@@ -5445,7 +5668,7 @@ mod tests {
                     env.vars.insert(name, Binding::Val(v));
                 }
                 Stmt::Func { name, params, expr } => {
-                    env.funcs.insert(name, Rc::new(UserFunc { params, body: expr, env: env.clone() }));
+                    env.funcs.insert(name.clone(), Rc::new(UserFunc::new_named(name, params, expr, &env)));
                 }
                 Stmt::Eval { expr, .. } | Stmt::Bare(expr) => last = Some(eval(&expr, &env).unwrap()),
                 Stmt::IndexDefine { .. } | Stmt::SymEval { .. } => {}

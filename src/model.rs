@@ -793,7 +793,7 @@ fn plot_data_3d(spec: &PlotSpec, env: &Env) -> PlotData {
             let xs: Vec<f64> = (0..=n).map(|k| xlo + (xhi - xlo) * k as f64 / n as f64).collect();
             let ys: Vec<f64> = (0..=n).map(|k| ylo + (yhi - ylo) * k as f64 / n as f64).collect();
             let mut zs = Vec::with_capacity((n + 1) * (n + 1));
-            let mut fe = func.env.clone();
+            let mut fe = Env::child_of(func.env.clone(), env.trace_log.clone());
             fe.funcs.insert(zsrc.to_string(), func.clone());
             for &yv in &ys {
                 fe.vars.insert(func.params[1].clone(), Binding::Val(Value::num(yv)));
@@ -1160,7 +1160,7 @@ fn calculate_regions(
                                     calc.vars.push((format!("{name}({})", params.join(", ")), "function".into()));
                                     env.funcs.insert(
                                         name.clone(),
-                                        Rc::new(UserFunc { params: params.clone(), body: expr.clone(), env: env.clone() }),
+                                        Rc::new(UserFunc::new_named(name.clone(), params.clone(), expr.clone(), &env)),
                                     );
                                     if math::contains_solve_call(expr) {
                                         env.solve_constraints = None;
@@ -1326,9 +1326,9 @@ mod tests {
     fn surface_grid_is_shared_by_contour_scatter_and_bars() {
         let mut env = Env::standard();
         env.vars.insert("ORIGIN".into(), Binding::Val(Value::num(1.0)));
-        env.funcs.insert("f".into(), Rc::new(UserFunc {
-            params: vec!["a".into(), "b".into()], body: math::parse_expr("a - b").unwrap(), env: env.clone(),
-        }));
+        env.funcs.insert("f".into(), Rc::new(UserFunc::new(
+            vec!["a".into(), "b".into()], math::parse_expr("a - b").unwrap(), &env,
+        )));
         let contour = plot_data(&PlotSpec { ys: "x + y".into(), ..PlotSpec::default_contour() }, &env).surface.unwrap();
         assert_eq!((contour.rows, contour.cols), (25, 25));
         assert_eq!((contour.zmin, contour.zmax), (-6.0, 6.0));

@@ -884,7 +884,8 @@ fn solve_given(name: &str, args: &[Expr], env: &mut Env) -> Result<String, Strin
         Rc::new(UserFunc {
             params: vec![t.into()],
             body: Expr::Call(INTERPOLATE.into(), vec![Expr::Var(t.into())]),
-            env: closure,
+            env: Rc::new(closure),
+            self_name: None,
         }),
     );
     Ok(format!("{name}({t})"))
@@ -915,7 +916,7 @@ fn interpolate(args: &[Expr], env: &Env) -> Result<Value, String> {
     let [arg] = args else {
         return Err("invalid ODE interpolant".into());
     };
-    let Some(Binding::Val(Value::Mat(table))) = env.vars.get(TABLE) else {
+    let Some(Binding::Val(Value::Mat(table))) = env.get_var(TABLE) else {
         return Err("missing ODE solution data".into());
     };
     let x = eval(arg, env)?;

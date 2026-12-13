@@ -11,7 +11,7 @@ pub(super) fn resolve_data_path(env: &Env, raw: &str) -> PathBuf {
     if path.is_absolute() {
         return path.to_owned();
     }
-    if let Some(base) = &env.base_dir {
+    if let Some(base) = env.effective_base_dir() {
         return base.join(path);
     }
     std::env::current_dir().map_or_else(|_| path.to_owned(), |base| base.join(path))
