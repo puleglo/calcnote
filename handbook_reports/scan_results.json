@@ -3,47 +3,47 @@
   "binary": "C:\\Users\\andrei\\Documents\\Craft Anything\\mathcad-2\\calcnote-math-exp\\target\\release\\calcnote-mcp.exe",
   "overall": {
     "total_files": 261,
-    "clean_files": 137,
-    "error_files": 124,
+    "clean_files": 148,
+    "error_files": 113,
     "load_error_files": 0,
     "timeout_files": 0,
     "crash_files": 0,
     "total_regions": 14172,
-    "total_errors": 1109
+    "total_errors": 983
   },
   "packs": {
     "datapack": {
       "total_files": 67,
-      "clean_files": 20,
-      "error_files": 47,
+      "clean_files": 21,
+      "error_files": 46,
       "load_error_files": 0,
       "timeout_files": 0,
       "crash_files": 0,
       "total_regions": 4631,
-      "total_errors": 660,
-      "total_calc_ms": 2003.55
+      "total_errors": 615,
+      "total_calc_ms": 14165.97
     },
     "improc": {
       "total_files": 99,
-      "clean_files": 70,
-      "error_files": 29,
+      "clean_files": 76,
+      "error_files": 23,
       "load_error_files": 0,
       "timeout_files": 0,
       "crash_files": 0,
       "total_regions": 4303,
-      "total_errors": 126,
-      "total_calc_ms": 14407.09
+      "total_errors": 89,
+      "total_calc_ms": 15081.12
     },
     "signal": {
       "total_files": 48,
-      "clean_files": 20,
-      "error_files": 28,
+      "clean_files": 24,
+      "error_files": 24,
       "load_error_files": 0,
       "timeout_files": 0,
       "crash_files": 0,
       "total_regions": 2672,
-      "total_errors": 118,
-      "total_calc_ms": 1171.37
+      "total_errors": 90,
+      "total_calc_ms": 1289.95
     },
     "wavelets": {
       "total_files": 47,
@@ -53,8 +53,8 @@
       "timeout_files": 0,
       "crash_files": 0,
       "total_regions": 2566,
-      "total_errors": 205,
-      "total_calc_ms": 20014.25
+      "total_errors": 189,
+      "total_calc_ms": 22914.65
     }
   },
   "top_errors": [
@@ -90,13 +90,8 @@
     },
     {
       "error": "expected a number, got a matrix",
-      "regions": 13,
-      "files": 8
-    },
-    {
-      "error": "Nout is not defined",
-      "regions": 13,
-      "files": 1
+      "regions": 14,
+      "files": 9
     },
     {
       "error": "x is not defined",
@@ -124,24 +119,19 @@
       "files": 2
     },
     {
-      "error": "expected integer in 0..=0",
+      "error": "nonfinite basis cost",
       "regions": 11,
-      "files": 3
+      "files": 4
     },
     {
-      "error": "nonfinite basis cost",
-      "regions": 10,
+      "error": "expected integer in 0..=0",
+      "regions": 11,
       "files": 3
     },
     {
       "error": "i is not defined",
       "regions": 9,
       "files": 6
-    },
-    {
-      "error": "only vectors and matrices can be indexed",
-      "regions": 9,
-      "files": 7
     },
     {
       "error": "DATA.bef_1200 is not defined",
@@ -154,11 +144,6 @@
       "files": 1
     },
     {
-      "error": "sim is not defined",
-      "regions": 9,
-      "files": 1
-    },
-    {
       "error": "b_bbe is not defined",
       "regions": 9,
       "files": 2
@@ -167,11 +152,6 @@
       "error": "t is not defined",
       "regions": 8,
       "files": 4
-    },
-    {
-      "error": "c_fit is not defined",
-      "regions": 8,
-      "files": 1
     },
     {
       "error": "color image requires three horizontal planes",
@@ -189,14 +169,9 @@
       "files": 3
     },
     {
-      "error": "expected a nonempty finite real image without units",
+      "error": "only vectors and matrices can be indexed",
       "regions": 7,
       "files": 5
-    },
-    {
-      "error": "phasecor is not a known function",
-      "regions": 7,
-      "files": 3
     },
     {
       "error": "subData is not defined",
@@ -229,9 +204,9 @@
       "files": 2
     },
     {
-      "error": "index 1 is outside the matrix or vector",
+      "error": "c_fit is not defined",
       "regions": 6,
-      "files": 4
+      "files": 1
     },
     {
       "error": "Tc is not defined",
@@ -239,7 +214,7 @@
       "files": 1
     },
     {
-      "error": "waveterp2d is not a known function",
+      "error": "matrix exceeds maximum size (250,000 elements)",
       "regions": 6,
       "files": 1
     },
@@ -304,12 +279,12 @@
       "files": 1
     },
     {
-      "error": "column assignment requires a matrix variable",
+      "error": "Q is not defined",
       "regions": 5,
-      "files": 3
+      "files": 2
     },
     {
-      "error": "Q is not defined",
+      "error": "expected a finite nonempty real array",
       "regions": 5,
       "files": 2
     },
@@ -329,11 +304,6 @@
       "files": 1
     },
     {
-      "error": "P1 is not defined",
-      "regions": 4,
-      "files": 2
-    },
-    {
       "error": "path is not defined",
       "regions": 4,
       "files": 1
@@ -349,47 +319,47 @@
       "files": 1
     },
     {
-      "error": "Sc is not defined",
-      "regions": 4,
-      "files": 1
-    },
-    {
       "error": "PRESS_result is not defined",
       "regions": 4,
       "files": 1
+    },
+    {
+      "error": "CI is not defined",
+      "regions": 4,
+      "files": 1
+    },
+    {
+      "error": "type is not defined",
+      "regions": 4,
+      "files": 1
+    },
+    {
+      "error": "string matrix index out of bounds",
+      "regions": 4,
+      "files": 2
+    },
+    {
+      "error": "SubP is not defined",
+      "regions": 4,
+      "files": 1
+    },
+    {
+      "error": "expected a nonempty finite real image without units",
+      "regions": 4,
+      "files": 2
+    },
+    {
+      "error": "unsupported timefreq method (supported: wigner, marghill, stft)",
+      "regions": 4,
+      "files": 1
+    },
+    {
+      "error": "get_detail2d expects numeric arguments",
+      "regions": 4,
+      "files": 2
     }
   ],
   "top_missing_functions": [
-    {
-      "name": "phasecor",
-      "regions": 7,
-      "files": 3,
-      "example": {
-        "file": "signal/Filters.xmcd",
-        "text": "P1 := phasecor(phase(r1))",
-        "error": "phasecor is not a known function"
-      }
-    },
-    {
-      "name": "waveterp2d",
-      "regions": 6,
-      "files": 1,
-      "example": {
-        "file": "wavelets/Wavete2d.xmcd",
-        "text": "Q[i, j] := waveterp2d(i, j, w, 1, 1, 0, thisWave)",
-        "error": "waveterp2d is not a known function"
-      }
-    },
-    {
-      "name": "tfPlotFromWPT",
-      "regions": 4,
-      "files": 2,
-      "example": {
-        "file": "wavelets/Compress.xmcd",
-        "text": "QQ_dwt := tfPlotFromWPT(w, wavebs(J, 1), 1, 1)",
-        "error": "tfPlotFromWPT is not a known function"
-      }
-    },
     {
       "name": "PRECESS",
       "regions": 2,
@@ -408,36 +378,6 @@
         "file": "datapack/statspline.xmcd",
         "text": "DWS(b) =",
         "error": "DWS is not a known function"
-      }
-    },
-    {
-      "name": "makeri",
-      "regions": 2,
-      "files": 1,
-      "example": {
-        "file": "signal/Funcs.xmcd",
-        "text": "makeri(Mag, θ) =",
-        "error": "makeri is not a known function"
-      }
-    },
-    {
-      "name": "remez",
-      "regions": 2,
-      "files": 1,
-      "example": {
-        "file": "signal/Remez.xmcd",
-        "text": "F := remez(g, r, w, 17)",
-        "error": "remez is not a known function"
-      }
-    },
-    {
-      "name": "idwavelet",
-      "regions": 2,
-      "files": 1,
-      "example": {
-        "file": "signal/Wavelets.xmcd",
-        "text": "C := idwavelet(quantize(TP, 16))",
-        "error": "idwavelet is not a known function"
       }
     },
     {
@@ -491,16 +431,6 @@
       }
     },
     {
-      "name": "freichen",
-      "regions": 1,
-      "files": 1,
-      "example": {
-        "file": "improc/Edges.xmcd",
-        "text": "Rfre := freichen(R)",
-        "error": "freichen is not a known function"
-      }
-    },
-    {
       "name": "roberts",
       "regions": 1,
       "files": 1,
@@ -508,56 +438,6 @@
         "file": "improc/Edges.xmcd",
         "text": "Rrob := roberts(R)",
         "error": "roberts is not a known function"
-      }
-    },
-    {
-      "name": "laplace4",
-      "regions": 1,
-      "files": 1,
-      "example": {
-        "file": "improc/Laplace.xmcd",
-        "text": "L4 := equalize(scale(laplace4(R), 0, 255))",
-        "error": "laplace4 is not a known function"
-      }
-    },
-    {
-      "name": "laplace8",
-      "regions": 1,
-      "files": 1,
-      "example": {
-        "file": "improc/Laplace.xmcd",
-        "text": "L8 := equalize(scale(laplace8(R), 0, 255))",
-        "error": "laplace8 is not a known function"
-      }
-    },
-    {
-      "name": "laplace24",
-      "regions": 1,
-      "files": 1,
-      "example": {
-        "file": "improc/Laplace.xmcd",
-        "text": "L24 := equalize(scale(laplace24(R), 0, 255))",
-        "error": "laplace24 is not a known function"
-      }
-    },
-    {
-      "name": "immse",
-      "regions": 1,
-      "files": 1,
-      "example": {
-        "file": "improc/Lserror.xmcd",
-        "text": "MSE2 := immse(M, Q)",
-        "error": "immse is not a known function"
-      }
-    },
-    {
-      "name": "getnoise",
-      "regions": 1,
-      "files": 1,
-      "example": {
-        "file": "improc/Median.xmcd",
-        "text": "Noise := getnoise(noisy)",
-        "error": "getnoise is not a known function"
       }
     },
     {
@@ -636,7 +516,7 @@
       "files": 1,
       "example": {
         "file": "improc/Wavelet.xmcd",
-        "text": "indep := wavescale(|N|, level, 0, 255)",
+        "text": "indep := wavescale(abs(N), level, 0, 255)",
         "error": "wavescale is not a known function"
       }
     },
@@ -791,16 +671,6 @@
       }
     },
     {
-      "name": "dwavelet",
-      "regions": 1,
-      "files": 1,
-      "example": {
-        "file": "signal/Wavelets.xmcd",
-        "text": "TP := dwavelet(P)",
-        "error": "dwavelet is not a known function"
-      }
-    },
-    {
       "name": "cheby",
       "regions": 1,
       "files": 1,
@@ -907,10 +777,6 @@
       "regions": 16
     },
     {
-      "name": "Nout",
-      "regions": 13
-    },
-    {
       "name": "x",
       "regions": 11
     },
@@ -939,19 +805,11 @@
       "regions": 9
     },
     {
-      "name": "sim",
-      "regions": 9
-    },
-    {
       "name": "b_bbe",
       "regions": 9
     },
     {
       "name": "t",
-      "regions": 8
-    },
-    {
-      "name": "c_fit",
       "regions": 8
     },
     {
@@ -980,6 +838,10 @@
     },
     {
       "name": "Spline",
+      "regions": 6
+    },
+    {
+      "name": "c_fit",
       "regions": 6
     },
     {
@@ -1031,15 +893,23 @@
       "regions": 4
     },
     {
-      "name": "P1",
-      "regions": 4
-    },
-    {
       "name": "path",
       "regions": 4
     },
     {
       "name": "zeros",
+      "regions": 4
+    },
+    {
+      "name": "NaNspots",
+      "regions": 4
+    },
+    {
+      "name": "PRESS_result",
+      "regions": 4
+    },
+    {
+      "name": "CI",
       "regions": 4
     }
   ]
