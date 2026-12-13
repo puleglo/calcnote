@@ -2484,27 +2484,34 @@ fn special(name: &str, args: &[Expr], env: &Env) -> Option<Result<Value, String>
                 eval(&args[0], &local)?.scalar()
             };
             if args.len() == 4 {
-                // Bisection between two bounds.
                 let mut a = v0.scalar()?;
                 let mut b = eval(&args[3], env)?.scalar()?;
-                let (mut fa, fb) = (f(a)?, f(b)?);
-                if fa * fb > 0.0 {
+                if a > b { std::mem::swap(&mut a, &mut b); }
+                if !a.is_finite() || !b.is_finite() || !(b - a).is_finite() {
+                    return Err("root requires finite bounds".into());
+                }
+                let (fa, fb) = (f(a)?, f(b)?);
+                if fa == 0.0 { return Ok(Value::Num(a, dx)); }
+                if fb == 0.0 { return Ok(Value::Num(b, dx)); }
+                if !fa.is_finite() || !fb.is_finite() {
+                    return Err("root encountered a non-finite value".into());
+                }
+                if fa.is_sign_positive() == fb.is_sign_positive() {
                     return Err("the function has the same sign at both bounds".into());
                 }
-                for _ in 0..200 {
-                    let m = 0.5 * (a + b);
-                    let fm = f(m)?;
-                    if fm == 0.0 || (b - a).abs() < tol * (1.0 + m.abs()) {
-                        return Ok(Value::Num(m, dx));
+                // ITP requires increasing signs, independently of the order of the bounds.
+                let sign = if fa < 0.0 { 1.0 } else { -1.0 };
+                let mut error = None;
+                let result = kurbo::common::solve_itp(|x| {
+                    if error.is_some() { return 0.0; }
+                    match f(x) {
+                        Ok(y) if y.is_finite() => sign * y,
+                        Ok(_) => { error = Some("root encountered a non-finite value".into()); 0.0 }
+                        Err(e) => { error = Some(e); 0.0 }
                     }
-                    if fa * fm <= 0.0 {
-                        b = m;
-                    } else {
-                        a = m;
-                        fa = fm;
-                    }
-                }
-                return Ok(Value::Num(0.5 * (a + b), dx));
+                }, a, b, tol, 1, 0.2 / (b - a), sign * fa, sign * fb);
+                if let Some(e) = error { return Err(e); }
+                return Ok(Value::Num(result, dx));
             }
             // Secant method from a guess.
             let mut x0 = v0.scalar()?;
@@ -4993,81 +5000,28 @@ fn integrate_gk15(
     tol: f64,
     f: &mut impl FnMut(f64) -> Result<f64, String>,
 ) -> Result<f64, String> {
-    const XGK: [f64; 8] = [
-        0.0,
-        0.207_784_955_007_898_47,
-        0.405_845_151_377_397_17,
-        0.586_087_235_467_691_13,
-        0.741_531_185_599_394_44,
-        0.864_864_423_359_769_07,
-        0.949_107_912_342_758_52,
-        0.991_455_371_120_812_64,
-    ];
-    const WGK: [f64; 8] = [
-        0.209_482_141_084_727_83,
-        0.204_432_940_075_298_89,
-        0.190_350_578_064_785_41,
-        0.169_004_726_639_267_90,
-        0.140_653_259_715_525_92,
-        0.104_790_010_322_250_18,
-        0.063_092_092_629_978_55,
-        0.022_935_322_010_529_22,
-    ];
-    const WG: [f64; 4] = [
-        0.417_959_183_673_469_39,
-        0.381_830_050_505_118_94,
-        0.279_705_391_489_276_67,
-        0.129_484_966_168_869_69,
-    ];
-    const MAX_DEPTH: usize = 10;
-    const MAX_EVALS: usize = 1500;
-
-    fn eval_panel(
-        a: f64,
-        b: f64,
-        f: &mut impl FnMut(f64) -> Result<f64, String>,
-        evals: &mut usize,
-    ) -> Result<(f64, f64), String> {
-        let mid = 0.5 * (a + b);
-        let half = 0.5 * (b - a);
-        let fm = f(mid)?;
-        *evals += 1;
-        let mut res_k = WGK[0] * fm;
-        let mut res_g = WG[0] * fm;
-        for k in 1..8 {
-            let dx = half * XGK[k];
-            let sum = f(mid - dx)? + f(mid + dx)?;
-            *evals += 2;
-            res_k += WGK[k] * sum;
-            if k % 2 == 0 {
-                res_g += WG[k / 2] * sum;
-            }
-        }
-        let ik = res_k * half;
-        let ig = res_g * half;
-        Ok((ik, (ik - ig).abs()))
+    if !a.is_finite() || !b.is_finite() || !(b - a).is_finite() {
+        return Err("integration requires finite bounds".into());
     }
-
-    fn recurse(
-        a: f64,
-        b: f64,
-        tol: f64,
-        depth: usize,
-        evals: &mut usize,
-        f: &mut impl FnMut(f64) -> Result<f64, String>,
-    ) -> Result<f64, String> {
-        let (ik, err) = eval_panel(a, b, f, evals)?;
-        if err <= tol * (1.0 + ik.abs()) || depth >= MAX_DEPTH || *evals >= MAX_EVALS {
-            return Ok(ik);
+    if a == b { return Ok(0.0); }
+    let (a, b, sign) = if a < b { (a, b, 1.0) } else { (b, a, -1.0) };
+    // quadrature accepts Fn; interior mutability preserves evaluator errors.
+    let f = std::cell::RefCell::new(f);
+    let error = std::cell::RefCell::new(None);
+    let result = quadrature::integrate(|x| {
+        if error.borrow().is_some() { return 0.0; }
+        match f.borrow_mut()(x) {
+            Ok(y) if y.is_finite() => y,
+            Ok(_) => { *error.borrow_mut() = Some("integration encountered a non-finite value".into()); 0.0 }
+            Err(e) => { *error.borrow_mut() = Some(e); 0.0 }
         }
-        let mid = 0.5 * (a + b);
-        let left = recurse(a, mid, tol * 0.5, depth + 1, evals, f)?;
-        let right = recurse(mid, b, tol * 0.5, depth + 1, evals, f)?;
-        Ok(left + right)
+    }, a, b, tol);
+    if let Some(e) = error.into_inner() { return Err(e); }
+    if !result.integral.is_finite() || !result.error_estimate.is_finite()
+        || result.error_estimate > tol * (1.0 + result.integral.abs()) {
+        return Err("integration did not converge".into());
     }
-
-    let mut evals = 0usize;
-    recurse(a, b, tol, 0, &mut evals, f)
+    Ok(sign * result.integral)
 }
 
 fn levenberg_marquardt(
@@ -6572,5 +6526,24 @@ mod tests {
         .scalar()
         .unwrap();
         assert_eq!(mat_prog, 21.0);
+    }
+}
+
+#[cfg(test)]
+mod stage1b_tests {
+    use super::*;
+
+    #[test]
+    fn quadrature_and_itp_compatibility() {
+        assert!((integrate_gk15(1.0, 0.0, 1e-10, &mut |x| Ok(x*x)).unwrap() + 1.0/3.0).abs() < 1e-10);
+        assert!(integrate_gk15(0.0, 1.0, 1e-10, &mut |_| Ok(f64::NAN)).is_err());
+        assert_eq!(integrate_gk15(0.0, 1.0, 1e-10, &mut |_| Err("evaluation failed".into())).unwrap_err(), "evaluation failed");
+        let env = Env::standard();
+        for (expr, expected) in [("root(x^2-2,x,0,2)", 2f64.sqrt()),
+            ("root(2-x^2,x,2,0)", 2f64.sqrt()), ("root(x,x,0,2)", 0.0),
+            ("root(x-2,x,0,2)", 2.0), ("root(x,x,0,0)", 0.0)] {
+            let actual = eval(&parse_expr(expr).unwrap(), &env).unwrap().scalar().unwrap();
+            assert!((actual-expected).abs() < 1e-7, "{expr}: {actual}");
+        }
     }
 }

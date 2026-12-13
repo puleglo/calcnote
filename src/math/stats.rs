@@ -1,23 +1,24 @@
-use super::special_fn::{beta_ratio, beta_ratios, error_ratios, gamma_ratios, log_beta, log_gamma};
 use super::{Matrix, NODIM, Value, dims_eq, is_dimless};
-use std::cell::Cell;
-use std::f64::consts::{FRAC_1_SQRT_2, PI, TAU};
+use rand::{RngCore, SeedableRng};
+use rand_pcg::Pcg64Mcg;
+use statrs::distribution::{
+    Binomial, ChiSquared, Continuous, ContinuousCDF, Discrete, DiscreteCDF, Exp, FisherSnedecor,
+    Normal, Poisson, StudentsT, Uniform, Weibull,
+};
+use statrs::function::beta;
+use std::cell::RefCell;
+use std::f64::consts::TAU;
 
 const MAX_SAMPLES: usize = 250_000;
-const HALF_LOG_TAU: f64 = 0.918_938_533_204_672_7;
 
 thread_local! {
-    static RNG_STATE: Cell<u64> = const { Cell::new(0) };
+    static RNG_STATE: RefCell<Pcg64Mcg> = RefCell::new(Pcg64Mcg::seed_from_u64(0));
 }
 
 pub(super) fn uniform() -> f64 {
     RNG_STATE.with(|state| {
-        let next = state.get().wrapping_add(0x9e3779b97f4a7c15);
-        state.set(next);
-        let z = (next ^ (next >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
-        let z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
-        // Keep both endpoints open, including after rounding to f64.
-        (((z ^ (z >> 31)) >> 12) as f64 + 0.5) * (1.0 / (1_u64 << 52) as f64)
+        // Open endpoints are needed by the logarithms in the sampling helpers.
+        ((state.borrow_mut().next_u64() >> 12) as f64 + 0.5) / (1_u64 << 52) as f64
     })
 }
 
@@ -74,7 +75,10 @@ fn scalar_call(name: &str, values: &[Value]) -> Result<Value, String> {
                 && x.fract() == 0.0
                 && (-2.0_f64.powi(63)..2.0_f64.powi(64)).contains(&x) =>
         {
-            RNG_STATE.with(|state| state.set(if x < 0.0 { x as i64 as u64 } else { x as u64 }));
+            RNG_STATE.with(|state| {
+                *state.borrow_mut() =
+                    Pcg64Mcg::seed_from_u64(if x < 0.0 { x as i64 as u64 } else { x as u64 })
+            });
             x
         }
         "rnd" if x >= 0.0 && x.is_finite() => {
@@ -189,7 +193,7 @@ fn beta_cdf(values: &[Value]) -> Result<Value, String> {
     if x.is_nan() || !positive(a) || !positive(b) {
         return Err("pbeta: invalid argument or shape".into());
     }
-    Ok(Value::num(beta_ratio(x, a, b)))
+    Ok(Value::num(beta::beta_reg(a, b, x.clamp(0.0, 1.0))))
 }
 
 #[derive(Clone, Copy)]
@@ -248,45 +252,20 @@ impl Distribution {
             return 0.0;
         }
         match self {
-            Self::Normal(mean, sd) => {
-                (-0.5 * ((x - mean) / sd).powi(2) - HALF_LOG_TAU - sd.ln()).exp()
+            Self::Normal(m, s) => Normal::new(m, s).unwrap().pdf(x),
+            // Scaling avoids overflow for finite bounds whose difference is infinite.
+            Self::Uniform(a, b) if !(b - a).is_finite() => {
+                Uniform::new(a * 0.5, b * 0.5).unwrap().pdf(x * 0.5) * 0.5
             }
-            Self::Uniform(a, b) if a <= x && x <= b => {
-                let width = b - a;
-                if width.is_finite() {
-                    1.0 / width
-                } else {
-                    0.5 / (0.5 * b - 0.5 * a)
-                }
-            }
-            Self::Exponential(rate) if x >= 0.0 => rate * (-rate * x).exp(),
-            Self::Weibull(shape) if x > 0.0 => {
-                (shape.ln() + (shape - 1.0) * x.ln() - x.powf(shape)).exp()
-            }
-            Self::Weibull(shape) if x == 0.0 => density_at_zero(shape, 1.0),
-            Self::Student(d) => {
-                let a = d / 2.0;
-                let norm = -log_beta(a, 0.5) - 0.5 * d.ln();
-                (norm - (a + 0.5) * (x / d.sqrt()).powi(2).ln_1p()).exp()
-            }
-            Self::ChiSquare(d) if x > 0.0 => {
-                let a = d / 2.0;
-                ((a - 1.0) * x.ln() - x / 2.0 - log_gamma(a) - a * 2.0_f64.ln()).exp()
-            }
+            Self::Uniform(a, b) => Uniform::new(a, b).unwrap().pdf(x),
+            Self::Exponential(r) => Exp::new(r).unwrap().pdf(x),
+            Self::Weibull(k) if x == 0.0 => density_at_zero(k, 1.0),
+            Self::Weibull(k) => Weibull::new(k, 1.0).unwrap().pdf(x),
+            Self::Student(d) => StudentsT::new(0.0, 1.0, d).unwrap().pdf(x),
             Self::ChiSquare(d) if x == 0.0 => density_at_zero(d / 2.0, 0.5),
-            Self::Fisher(d1, d2) if x > 0.0 => {
-                let (a, b) = (d1 / 2.0, d2 / 2.0);
-                let log_odds = d1.ln() - d2.ln() + x.ln();
-                let (log_z, log_tail) = if log_odds > 0.0 {
-                    let log_scale = (-log_odds).exp().ln_1p();
-                    (-log_scale, -log_odds - log_scale)
-                } else {
-                    let log_scale = log_odds.exp().ln_1p();
-                    (log_odds - log_scale, -log_scale)
-                };
-                (a * log_z + b * log_tail - log_beta(a, b) - x.ln()).exp()
-            }
-            Self::Fisher(d1, _) if x == 0.0 => density_at_zero(d1 / 2.0, 1.0),
+            Self::ChiSquare(d) => ChiSquared::new(d).unwrap().pdf(x),
+            Self::Fisher(d, _) if x == 0.0 => density_at_zero(d / 2.0, 1.0),
+            Self::Fisher(a, b) => FisherSnedecor::new(a, b).unwrap().ln_pdf(x).exp(),
             Self::Binomial(n, p) if integer_in(x, n) => {
                 if p == 0.0 {
                     return f64::from(x == 0.0);
@@ -294,16 +273,25 @@ impl Distribution {
                 if p == 1.0 {
                     return f64::from(x == n);
                 }
-                (-log_beta(x + 1.0, n - x + 1.0) - (n + 1.0).ln()
-                    + x * p.ln()
-                    + (n - x) * (-p).ln_1p())
-                .exp()
+                if n < u64::MAX as f64 {
+                    Binomial::new(p, n as u64).unwrap().pmf(x as u64)
+                } else {
+                    // The language historically accepts integral f64 counts beyond u64.
+                    (-beta::ln_beta(x + 1.0, n - x + 1.0) - (n + 1.0).ln()
+                        + x * p.ln()
+                        + (n - x) * (-p).ln_1p())
+                    .exp()
+                }
             }
-            Self::Poisson(rate) if integer_in(x, f64::INFINITY) => {
-                if rate == 0.0 {
+            Self::Poisson(r) if integer_in(x, f64::INFINITY) => {
+                if r == 0.0 {
                     return f64::from(x == 0.0);
                 }
-                (x * rate.ln() - rate - log_gamma(x + 1.0)).exp()
+                if x < u64::MAX as f64 {
+                    Poisson::new(r).unwrap().pmf(x as u64)
+                } else {
+                    (x * r.ln() - r - statrs::function::gamma::ln_gamma(x + 1.0)).exp()
+                }
             }
             _ => 0.0,
         }
@@ -317,83 +305,58 @@ impl Distribution {
             return 1.0;
         }
         match self {
-            Self::Normal(mean, sd) => normal_cdf((x - mean) / sd),
-            Self::Uniform(a, b) if a < x && x < b => {
-                let width = b - a;
-                if width.is_finite() {
-                    (x - a) / width
-                } else {
-                    (0.5 * x - 0.5 * a) / (0.5 * b - 0.5 * a)
-                }
+            Self::Normal(m, s) => Normal::new(m, s).unwrap().cdf(x),
+            Self::Uniform(a, b) if !(b - a).is_finite() => {
+                Uniform::new(a * 0.5, b * 0.5).unwrap().cdf(x * 0.5)
             }
-            Self::Uniform(_, b) => f64::from(x >= b),
-            Self::Exponential(rate) => -(-rate * x.max(0.0)).exp_m1(),
-            Self::Weibull(shape) => -(-x.max(0.0).powf(shape)).exp_m1(),
-            Self::Student(d) => {
-                let tail = student_tail(x.abs(), d);
-                if x < 0.0 { tail } else { 1.0 - tail }
-            }
-            Self::ChiSquare(d) => gamma_ratios(d / 2.0, x.max(0.0) / 2.0).0,
-            Self::Fisher(d1, d2) if x > 0.0 => fisher_ratios(x, d1, d2).0,
+            Self::Uniform(a, b) => Uniform::new(a, b).unwrap().cdf(x),
+            Self::Exponential(r) => Exp::new(r).unwrap().cdf(x),
+            Self::Weibull(k) => Weibull::new(k, 1.0).unwrap().cdf(x),
+            Self::Student(d) => StudentsT::new(0.0, 1.0, d).unwrap().cdf(x),
+            Self::ChiSquare(d) => ChiSquared::new(d).unwrap().cdf(x),
+            Self::Fisher(a, b) => fisher_ratios(x, a, b).0,
             Self::Binomial(n, p) if x >= 0.0 => {
                 if x >= n || p == 0.0 {
                     return 1.0;
                 }
-                let k = x.floor();
-                if p < 0.5 {
-                    beta_ratios(p, k + 1.0, n - k).1
+                if p == 1.0 {
+                    return 0.0;
+                }
+                if n < u64::MAX as f64 {
+                    Binomial::new(p, n as u64).unwrap().cdf(x.floor() as u64)
                 } else {
-                    beta_ratio(1.0 - p, n - k, k + 1.0)
+                    beta::beta_reg(n - x.floor(), x.floor() + 1.0, 1.0 - p)
                 }
             }
-            Self::Poisson(rate) if x >= 0.0 => gamma_ratios(x.floor() + 1.0, rate).1,
+            Self::Poisson(r) if x >= 0.0 => {
+                if r == 0.0 {
+                    return 1.0;
+                }
+                if x < u64::MAX as f64 {
+                    Poisson::new(r).unwrap().cdf(x.floor() as u64)
+                } else {
+                    statrs::function::gamma::gamma_ur(x.floor() + 1.0, r)
+                }
+            }
             _ => 0.0,
         }
     }
 
     fn quantile(self, p: f64) -> f64 {
         match self {
-            Self::Normal(mean, sd) => sd.mul_add(normal_quantile(p), mean),
-            Self::Uniform(a, b) => lerp(a, b, p),
-            Self::Exponential(rate) => -(-p).ln_1p() / rate,
-            Self::Weibull(shape) => (-(-p).ln_1p()).powf(1.0 / shape),
-            Self::Student(d) => {
-                if p == 0.5 {
-                    return 0.0;
+            Self::Normal(m, s) => Normal::new(m, s).unwrap().inverse_cdf(p),
+            Self::Uniform(a, b) => {
+                if !(b - a).is_finite() {
+                    lerp(a, b, p)
+                } else {
+                    Uniform::new(a, b).unwrap().inverse_cdf(p)
                 }
-                let target = p.min(1.0 - p);
-                if target == 0.0 {
-                    return f64::INFINITY.copysign(p - 0.5);
-                }
-                if d == 1.0 {
-                    return (1.0 / (PI * target).tan()).copysign(p - 0.5);
-                }
-                positive_quantile(1.0, |x| student_tail(x, d) <= target).copysign(p - 0.5)
             }
-            Self::ChiSquare(d) => {
-                if p == 0.0 {
-                    return 0.0;
-                }
-                if p == 1.0 {
-                    return f64::INFINITY;
-                }
-                positive_quantile(d, |x| {
-                    let (lo, hi) = gamma_ratios(d / 2.0, x / 2.0);
-                    if p <= 0.5 { lo >= p } else { hi <= 1.0 - p }
-                })
-            }
-            Self::Fisher(d1, d2) => {
-                if p == 0.0 {
-                    return 0.0;
-                }
-                if p == 1.0 {
-                    return f64::INFINITY;
-                }
-                positive_quantile(1.0, |x| {
-                    let (lo, hi) = fisher_ratios(x, d1, d2);
-                    if p <= 0.5 { lo >= p } else { hi <= 1.0 - p }
-                })
-            }
+            Self::Exponential(r) => Exp::new(r).unwrap().inverse_cdf(p),
+            Self::Weibull(k) => Weibull::new(k, 1.0).unwrap().inverse_cdf(p),
+            Self::Student(d) => StudentsT::new(0.0, 1.0, d).unwrap().inverse_cdf(p),
+            Self::ChiSquare(d) => ChiSquared::new(d).unwrap().inverse_cdf(p),
+            Self::Fisher(a, b) => FisherSnedecor::new(a, b).unwrap().inverse_cdf(p),
             Self::Binomial(n, probability) => {
                 if p == 0.0 || probability == 0.0 {
                     return 0.0;
@@ -403,14 +366,14 @@ impl Distribution {
                 }
                 integer_quantile(n, |x| self.cdf(x) >= p)
             }
-            Self::Poisson(rate) => {
-                if p == 0.0 || rate == 0.0 {
+            Self::Poisson(r) => {
+                if p == 0.0 || r == 0.0 {
                     return 0.0;
                 }
                 if p == 1.0 {
                     return f64::INFINITY;
                 }
-                let mut hi = rate.ceil().max(1.0);
+                let mut hi = r.ceil().max(1.0);
                 while self.cdf(hi) < p && hi.is_finite() {
                     hi *= 2.0;
                 }
@@ -445,148 +408,26 @@ fn density_at_zero(shape: f64, when_one: f64) -> f64 {
 }
 
 fn normal_cdf(x: f64) -> f64 {
-    0.5 * error_ratios(-x * FRAC_1_SQRT_2).1
-}
-
-fn normal_quantile(p: f64) -> f64 {
-    if p == 0.0 {
-        return f64::NEG_INFINITY;
-    }
-    if p == 1.0 {
-        return f64::INFINITY;
-    }
-    if p == 0.5 {
-        return 0.0;
-    }
-    let tail = p.min(1.0 - p);
-    // Acklam's rational approximation, followed by Newton corrections in the lower tail.
-    let polynomial = |x, coeffs: &[f64]| coeffs.iter().fold(0.0_f64, |sum, &c| sum.mul_add(x, c));
-    let mut z = if tail < 0.02425 {
-        let t = (-2.0 * tail.ln()).sqrt();
-        polynomial(
-            t,
-            &[
-                -7.784894002430293e-3,
-                -0.3223964580411365,
-                -2.400758277161838,
-                -2.549732539343734,
-                4.374664141464968,
-                2.938163982698783,
-            ],
-        ) / polynomial(
-            t,
-            &[
-                7.784695709041462e-3,
-                0.3224671290700398,
-                2.445134137142996,
-                3.754408661907416,
-                1.0,
-            ],
-        )
-    } else {
-        let q = tail - 0.5;
-        let r = q * q;
-        q * polynomial(
-            r,
-            &[
-                -39.69683028665376,
-                220.9460984245205,
-                -275.9285104469687,
-                138.3577518672690,
-                -30.66479806614716,
-                2.506628277459239,
-            ],
-        ) / polynomial(
-            r,
-            &[
-                -54.47609879822406,
-                161.5858368580409,
-                -155.6989798598866,
-                66.80131188771972,
-                -13.28068155288572,
-                1.0,
-            ],
-        )
-    };
-    if tail > 1e-300 {
-        for _ in 0..2 {
-            z -= (normal_cdf(z) - tail) / (-0.5 * z * z - HALF_LOG_TAU).exp();
-        }
-    } else {
-        // Mills ratio in log space keeps the derivative usable for subnormal probabilities.
-        for _ in 0..2 {
-            let s = 1.0 / (z * z);
-            let ratio = (1.0 + s * (-1.0 + s * (3.0 + s * (-15.0 + s * 105.0)))) / -z;
-            let log_cdf = -0.5 * z * z - HALF_LOG_TAU + ratio.ln();
-            z -= (log_cdf - tail.ln()) * ratio;
-        }
-    }
-    z.abs().copysign(p - 0.5)
-}
-
-fn student_tail(x: f64, d: f64) -> f64 {
-    if d == 1.0 {
-        return (1.0 / x).atan() / PI;
-    }
-    let ratio = x / d.sqrt();
-    let square = ratio * ratio;
-    if square < 3.0 / (d + 2.0) {
-        0.5 * beta_ratios(square / (1.0 + square), 0.5, d / 2.0).1
-    } else {
-        0.5 * beta_ratio(1.0 / (1.0 + square), d / 2.0, 0.5)
-    }
+    Normal::new(0.0, 1.0).unwrap().cdf(x)
 }
 
 pub(super) fn fisher_ratios(x: f64, d1: f64, d2: f64) -> (f64, f64) {
+    if x <= 0.0 {
+        return (0.0, 1.0);
+    }
     let log_odds = x.ln() + d1.ln() - d2.ln();
-    if log_odds >= 0.0 {
+    // Evaluate each tail directly; subtraction loses DOE's small p values.
+    let (z, tail) = if log_odds >= 0.0 {
         let t = (-log_odds).exp();
-        let (upper, lower) = beta_ratios(t / (1.0 + t), d2 / 2.0, d1 / 2.0);
-        (lower, upper)
+        (1.0 / (1.0 + t), t / (1.0 + t))
     } else {
         let t = log_odds.exp();
-        beta_ratios(t / (1.0 + t), d1 / 2.0, d2 / 2.0)
-    }
-}
-
-fn positive_quantile(initial: f64, passes: impl Fn(f64) -> bool) -> f64 {
-    let mut hi = initial.max(f64::MIN_POSITIVE);
-    let mut lo = 0.0;
-    if passes(hi) {
-        // Find a local bracket even when the answer is near zero.
-        for _ in 0..1075 {
-            let mid = hi * 0.5;
-            if mid == 0.0 || !passes(mid) {
-                lo = mid;
-                break;
-            }
-            hi = mid;
-        }
-    } else {
-        while !passes(hi) {
-            lo = hi;
-            hi *= 2.0;
-            if hi.is_infinite() {
-                hi = f64::MAX;
-                if !passes(hi) {
-                    return f64::INFINITY;
-                }
-                break;
-            }
-        }
-    }
-    for _ in 0..60 {
-        let mid = lo + 0.5 * (hi - lo);
-        if mid == lo || mid == hi {
-            break;
-        }
-        if passes(mid) {
-            hi = mid;
-        } else {
-            lo = mid;
-        }
-    }
-    hi
+        (t / (1.0 + t), 1.0 / (1.0 + t))
+    };
+    (
+        beta::beta_reg(d1 / 2.0, d2 / 2.0, z),
+        beta::beta_reg(d2 / 2.0, d1 / 2.0, tail),
+    )
 }
 
 fn integer_quantile(mut hi: f64, passes: impl Fn(f64) -> bool) -> f64 {
@@ -701,5 +542,56 @@ mod tests {
                 "{expr}: {actual} vs {expected}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod compatibility_tests {
+    use super::*;
+
+    #[test]
+    fn endpoints_and_degenerate_laws() {
+        for law in [
+            Distribution::Normal(0.0, 1.0),
+            Distribution::Uniform(-1.0, 1.0),
+            Distribution::Exponential(2.0),
+            Distribution::Weibull(2.0),
+            Distribution::Student(5.0),
+            Distribution::ChiSquare(4.0),
+            Distribution::Fisher(4.0, 7.0),
+            Distribution::Binomial(4.0, 0.5),
+            Distribution::Poisson(2.0),
+        ] {
+            assert_eq!(law.cdf(f64::NEG_INFINITY), 0.0);
+            assert_eq!(law.cdf(f64::INFINITY), 1.0);
+            assert_eq!(law.density(f64::INFINITY), 0.0);
+            assert!(!law.quantile(0.0).is_nan());
+            assert!(!law.quantile(1.0).is_nan());
+        }
+        for law in [Distribution::Poisson(0.0), Distribution::Binomial(4.0, 0.0)] {
+            assert_eq!(law.density(0.0), 1.0);
+            assert_eq!(law.cdf(0.0), 1.0);
+            assert_eq!(law.quantile(1.0), 0.0);
+        }
+        assert_eq!(Distribution::Binomial(4.0, 1.0).quantile(0.0), 0.0);
+        assert_eq!(Distribution::Binomial(4.0, 1.0).density(4.0), 1.0);
+        assert!(Distribution::Weibull(0.5).density(0.0).is_infinite());
+        assert_eq!(Distribution::ChiSquare(2.0).density(0.0), 0.5);
+    }
+
+    #[test]
+    fn negative_seed_mapping_and_open_uniform() {
+        scalar_call("Seed", &[Value::num(-1.0)]).unwrap();
+        let expected = Pcg64Mcg::seed_from_u64(u64::MAX).next_u64();
+        assert_eq!(
+            uniform(),
+            ((expected >> 12) as f64 + 0.5) / (1_u64 << 52) as f64
+        );
+        for _ in 0..1000 {
+            let u = uniform();
+            assert!(u > 0.0 && u < 1.0);
+        }
+        assert!(scalar_call("Seed", &[Value::num(2.0_f64.powi(64))]).is_err());
+        assert!(scalar_call("Seed", &[Value::num(-2.0_f64.powi(63))]).is_ok());
     }
 }
