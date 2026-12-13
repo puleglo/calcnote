@@ -1,6 +1,7 @@
 //! The calculation engine: parsing, units, values and evaluation.
 
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
+use std::sync::OnceLock;
 use std::rc::Rc;
 
 // ---------------------------------------------------------------- units
@@ -37,7 +38,8 @@ fn d(m: f64, kg: f64, s: f64, a: f64, k: f64) -> Dims {
 
 /// Built-in units: name, factor to SI, dimensions.
 pub fn unit_table() -> Vec<(&'static str, f64, Dims)> {
-    vec![
+    static TABLE: OnceLock<Vec<(&'static str, f64, Dims)>> = OnceLock::new();
+    TABLE.get_or_init(|| vec![
         // Length
         ("m", 1.0, d(1., 0., 0., 0., 0.)),
         ("dm", 0.1, d(1., 0., 0., 0., 0.)),
@@ -193,7 +195,7 @@ pub fn unit_table() -> Vec<(&'static str, f64, Dims)> {
         ("ГПа", 1e9, d(-1., 1., -2., 0., 0.)),
         ("Гц", 1.0, d(0., 0., -1., 0., 0.)),
         ("град", std::f64::consts::PI / 180.0, NODIM),
-    ]
+    ]).clone()
 }
 
 pub fn is_unit_name(n: &str) -> bool {
@@ -1195,9 +1197,9 @@ impl UserFunc {
 
 #[derive(Clone, Default)]
 pub struct Env {
-    pub vars: HashMap<String, Binding>,
-    pub symbolic_defs: HashMap<String, Expr>,
-    pub funcs: HashMap<String, Rc<UserFunc>>,
+    pub vars: FxHashMap<String, Binding>,
+    pub symbolic_defs: FxHashMap<String, Expr>,
+    pub funcs: FxHashMap<String, Rc<UserFunc>>,
     pub solve_constraints: Option<Vec<Expr>>,
     pub base_dir: Option<PathBuf>,
     pub(crate) file_writes_disabled: bool,
@@ -1210,7 +1212,7 @@ impl Env {
     pub fn snapshot_for_closure(&self) -> Rc<Env> {
         Rc::new(Env {
             vars: self.vars.clone(),
-            symbolic_defs: HashMap::new(),
+            symbolic_defs: FxHashMap::default(),
             funcs: self.funcs.clone(),
             solve_constraints: self.solve_constraints.clone(),
             base_dir: self.base_dir.clone(),
@@ -1225,9 +1227,9 @@ impl Env {
         let file_writes_disabled = parent.file_writes_disabled;
         let solve_constraints = parent.solve_constraints.clone();
         Env {
-            vars: HashMap::new(),
-            symbolic_defs: HashMap::new(),
-            funcs: HashMap::new(),
+            vars: FxHashMap::default(),
+            symbolic_defs: FxHashMap::default(),
+            funcs: FxHashMap::default(),
             solve_constraints,
             base_dir: None,
             file_writes_disabled,

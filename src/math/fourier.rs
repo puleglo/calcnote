@@ -1,5 +1,6 @@
 use super::{Complex, Matrix, Value};
-use std::f64::consts::TAU;
+use num_complex::Complex64;
+use rustfft::{FftDirection, FftPlanner};
 
 pub(super) fn call(name: &str, values: &[Value]) -> Option<Result<Value, String>> {
     if !matches!(
@@ -21,7 +22,7 @@ fn transform(name: &str, values: &[Value]) -> Result<Value, String> {
     let half_spectrum = matches!(name, "fft" | "ifft" | "FFT" | "IFFT");
     let inverse = matches!(name, "icfft" | "ICFFT" | "ifft" | "IFFT");
     let engineering = name.as_bytes()[0].is_ascii_uppercase();
-    let mut data: Vec<_> = m.complex_values().collect();
+    let mut data: Vec<Complex> = m.complex_values().collect();
 
     if half_spectrum && inverse {
         let n = 2 * (data.len() - 1);
@@ -44,12 +45,12 @@ fn transform(name: &str, values: &[Value]) -> Result<Value, String> {
     }
 
     let n = data.len();
-    let direction = if inverse == engineering { 1.0 } else { -1.0 };
-    if n.is_power_of_two() {
-        radix_two(&mut data, direction);
-    } else {
-        data = bluestein(&data, direction);
-    }
+    let direction = if inverse == engineering { FftDirection::Inverse } else { FftDirection::Forward };
+    let mut planner = FftPlanner::<f64>::new();
+    let fft = planner.plan_fft(n, direction);
+    let mut fft_data: Vec<Complex64> = data.iter().map(|z| Complex64::new(z.re, z.im)).collect();
+    fft.process(&mut fft_data);
+    data = fft_data.into_iter().map(|z| Complex::new(z.re, z.im)).collect();
     let scale = if engineering {
         if inverse { 1.0 } else { 1.0 / n as f64 }
     } else {
@@ -71,70 +72,6 @@ fn transform(name: &str, values: &[Value]) -> Result<Value, String> {
     } else {
         Matrix::from_complex(rows, cols, samples, m.dims, false)
     }))
-}
-
-fn phase(angle: f64) -> Complex {
-    let (sin, cos) = angle.sin_cos();
-    Complex::new(cos, sin)
-}
-
-fn radix_two(data: &mut [Complex], direction: f64) {
-    let n = data.len();
-    if n == 1 {
-        return;
-    }
-    for i in 1..n {
-        let j = i.reverse_bits() >> (usize::BITS - n.trailing_zeros());
-        if i < j {
-            data.swap(i, j);
-        }
-    }
-
-    let mut size = 2;
-    while size <= n {
-        let half = size / 2;
-        let increment = direction * TAU / size as f64;
-        for block in data.chunks_exact_mut(size) {
-            let (left, right) = block.split_at_mut(half);
-            for (k, (a, b)) in left.iter_mut().zip(right).enumerate() {
-                let t = *b * phase(increment * k as f64);
-                *b = *a - t;
-                *a = *a + t;
-            }
-        }
-        size *= 2;
-    }
-}
-
-fn bluestein(data: &[Complex], direction: f64) -> Vec<Complex> {
-    let n = data.len();
-    let size = (2 * n - 1).next_power_of_two();
-    let chirp = |k: usize| {
-        let square = ((k as u64).pow(2) % (2 * n as u64)) as f64;
-        phase(direction * TAU * square / (2 * n) as f64)
-    };
-    let mut signal = vec![Complex::default(); size];
-    let mut kernel = signal.clone();
-    kernel[0] = Complex::ONE;
-    for (k, z) in data.iter().enumerate() {
-        let c = chirp(k);
-        signal[k] = *z * c;
-        if k != 0 {
-            kernel[k] = c.conj();
-            kernel[size - k] = c.conj();
-        }
-    }
-    radix_two(&mut signal, -1.0);
-    radix_two(&mut kernel, -1.0);
-    for (a, b) in signal.iter_mut().zip(kernel) {
-        *a = *a * b;
-    }
-    radix_two(&mut signal, 1.0);
-    signal.truncate(n);
-    for (k, z) in signal.iter_mut().enumerate() {
-        *z = (*z * chirp(k)).scale(1.0 / size as f64);
-    }
-    signal
 }
 
 #[cfg(test)]
