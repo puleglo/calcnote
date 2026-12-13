@@ -1,3 +1,4 @@
+use num_complex::Complex64;
 use std::f64::consts::{FRAC_PI_2, PI};
 use std::ops::{Add, Div, Mul, Neg, Sub};
 
@@ -7,7 +8,12 @@ pub(super) struct Complex {
     pub im: f64,
 }
 
+impl From<Complex64> for Complex {
+    fn from(z: Complex64) -> Self { Self::new(z.re, z.im) }
+}
+
 impl Complex {
+    fn native(self) -> Complex64 { Complex64::new(self.re, self.im) }
     pub const I: Self = Self::new(0.0, 1.0);
     pub const ONE: Self = Self::new(1.0, 0.0);
 
@@ -33,16 +39,14 @@ impl Complex {
     }
 
     pub fn exp(self) -> Self {
-        let (sin, cos) = self.im.sin_cos();
-        let magnitude = self.re.exp();
-        if self.im == 0.0 {
-            Self::new(magnitude, 0.0)
-        } else {
-            Self::new(magnitude * cos, magnitude * sin)
-        }
+        if self.im == 0.0 { return Self::new(self.re.exp(), 0.0); }
+        self.native().exp().into()
     }
 
     pub fn ln(self) -> Self {
+        if self.im != 0.0 && self.abs() > 1e-150 && self.abs() < 1e150 {
+            return Self::new(self.native().ln().re, self.arg());
+        }
         let scale = self.re.abs().max(self.im.abs());
         let log_abs = if scale > 0.0 && scale.is_finite() {
             scale.ln() + (self.re / scale).hypot(self.im / scale).ln()
@@ -53,6 +57,9 @@ impl Complex {
     }
 
     pub fn sqrt(self) -> Self {
+        if self.im != 0.0 && self.abs() > 1e-150 && self.abs() < 1e150 {
+            return self.native().sqrt().into();
+        }
         if self.im == 0.0 {
             return if self.re < 0.0 {
                 Self::new(0.0, (-self.re).sqrt())
@@ -77,36 +84,20 @@ impl Complex {
                 return Self::new(self.re.powf(exponent.re), 0.0);
             }
             if exponent.re.fract() == 0.0 && exponent.re.abs() <= i32::MAX as f64 {
-                let mut n = (exponent.re as i32).unsigned_abs();
-                let mut base = if exponent.re < 0.0 { Self::ONE / self } else { self };
-                let mut result = Self::ONE;
-                while n > 0 {
-                    if n % 2 == 1 {
-                        result = result * base;
-                    }
-                    n /= 2;
-                    if n > 0 {
-                        base = base * base;
-                    }
-                }
-                return result;
+                return self.native().powi(exponent.re as i32).into();
             }
         }
         (exponent * self.ln()).exp()
     }
 
     pub fn sin(self) -> Self {
-        if self.im == 0.0 {
-            return Self::new(self.re.sin(), 0.0);
-        }
-        Self::new(self.re.sin() * self.im.cosh(), self.re.cos() * self.im.sinh())
+        if self.im == 0.0 { return Self::new(self.re.sin(), 0.0); }
+        self.native().sin().into()
     }
 
     pub fn cos(self) -> Self {
-        if self.im == 0.0 {
-            return Self::new(self.re.cos(), 0.0);
-        }
-        Self::new(self.re.cos() * self.im.cosh(), -self.re.sin() * self.im.sinh())
+        if self.im == 0.0 { return Self::new(self.re.cos(), 0.0); }
+        self.native().cos().into()
     }
 
     pub fn tan(self) -> Self {
@@ -124,17 +115,13 @@ impl Complex {
     }
 
     pub fn sinh(self) -> Self {
-        if self.im == 0.0 {
-            return Self::new(self.re.sinh(), 0.0);
-        }
-        Self::new(self.re.sinh() * self.im.cos(), self.re.cosh() * self.im.sin())
+        if self.im == 0.0 { return Self::new(self.re.sinh(), 0.0); }
+        self.native().sinh().into()
     }
 
     pub fn cosh(self) -> Self {
-        if self.im == 0.0 {
-            return Self::new(self.re.cosh(), 0.0);
-        }
-        Self::new(self.re.cosh() * self.im.cos(), self.re.sinh() * self.im.sin())
+        if self.im == 0.0 { return Self::new(self.re.cosh(), 0.0); }
+        self.native().cosh().into()
     }
 
     pub fn tanh(self) -> Self {
@@ -188,28 +175,28 @@ impl Complex {
 impl Add for Complex {
     type Output = Self;
     fn add(self, rhs: Self) -> Self {
-        Self::new(self.re + rhs.re, self.im + rhs.im)
+        (self.native() + rhs.native()).into()
     }
 }
 
 impl Sub for Complex {
     type Output = Self;
     fn sub(self, rhs: Self) -> Self {
-        self + -rhs
+        (self.native() - rhs.native()).into()
     }
 }
 
 impl Neg for Complex {
     type Output = Self;
     fn neg(self) -> Self {
-        Self::new(-self.re, -self.im)
+        (-self.native()).into()
     }
 }
 
 impl Mul for Complex {
     type Output = Self;
     fn mul(self, rhs: Self) -> Self {
-        Self::new(self.re * rhs.re - self.im * rhs.im, self.re * rhs.im + self.im * rhs.re)
+        (self.native() * rhs.native()).into()
     }
 }
 
@@ -222,7 +209,6 @@ impl Div for Complex {
         }
         let (br, bi) = (rhs.re / scale, rhs.im / scale);
         let (ar, ai) = (self.re / scale, self.im / scale);
-        let norm = br * br + bi * bi;
-        Self::new((ar * br + ai * bi) / norm, (ai * br - ar * bi) / norm)
+        (Complex64::new(ar, ai) / Complex64::new(br, bi)).into()
     }
 }

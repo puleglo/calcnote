@@ -1,100 +1,16 @@
-# Сравнение оригинала и экспериментальной ветки
+# Comparison: Stage 2B
 
-До: `../app`; после: `calcnote-math-exp`, ветка `exp/math-libs`. Все листы имеют `version: 1`, `decimals: 10` и загружаются как обычный CalcNote vault.
+Both binaries built with `cargo build --release --locked --bin calcnote-mcp`. Baseline uses `../app/Cargo.toml` with all build artifacts in this worktree (`target/baseline`). No baseline sources changed.
 
-## Методика
+One warm-up and seven measured calculations per worksheet; medians in milliseconds. Wall time includes MCP transport; calc time is reported by the engine. Errors are retained because unsupported baseline operations must not be presented as equivalent work.
 
-Обе сборки: `cargo build --release --locked --bin calcnote-mcp`. Для оригинала добавлены `--manifest-path ../app/Cargo.toml --target-dir target/baseline`, поэтому артефакты сборки находятся внутри форка. Исходники оригинала не изменялись.
+| Worksheet | Baseline wall ms | Stage 2B wall ms | Baseline calc ms | Stage 2B calc ms | Baseline errors | Stage 2B errors |
+|---|---:|---:|---:|---:|---:|---:|
+| 01_new_capabilities_faer.calc | 0.5166 | 0.5065 | 0.1600 | 0.1800 | 4 | 0 |
+| 02_accuracy_quadrature_stats_roots.calc | 1.3266 | 0.7209 | 0.8800 | 0.4400 | 0 | 0 |
+| 03_performance_fft_matrices_units.calc | 18.9244 | 21.4250 | 17.6500 | 20.4300 | 0 | 0 |
+| 04_multithreading_and_stage1c.calc | 110.2264 | 39.1213 | 109.6100 | 38.3500 | 3 | 0 |
 
-Среда: Windows-10-10.0.19045-SP0, AMD64 Family 23 Model 104 Stepping 1, AuthenticAMD. Дата: 2026-12-13.
+Validation: `cargo test --lib`: 110 passed, 0 failed, 0 ignored (64.77 s). Baseline worksheet 01 has unsupported SVD and complex eigenvector/solve operations; baseline worksheet 04 rejects all three Bessel matrix arguments. Experimental worksheets have no errors. Worksheet 03 is slower in this run; no universal speedup is claimed.
 
-Каждая программа работает отдельным постоянным MCP-процессом с `--vault comparison_worksheets` (абсолютный путь). Для каждого листа: один прогрев, затем 7 последовательных JSON-RPC `tools/call` → `calculate_worksheet`. В таблице — медиана времени от отправки запроса до получения ответа (`perf_counter_ns`, включает загрузку JSON, расчёт, сериализацию и IPC; запуск процесса исключён). Внутреннее `calc_ms` измеряется самим движком и округляется до 0,01 мс. Сборки и тесты завершены до замеров.
-
-Результаты каждого региона получены дополнительным `read_worksheet`, который заново рассчитывает лист тем же `calculate_in_dir`. Показаны точные строки MCP при 10 знаках; отсутствие вывода у определений — штатное поведение. Ошибки оригинала сокращают объём выполненной работы, поэтому ускорение следует читать с учётом этого.
-
-## Время
-
-| Лист | До, мс | После, мс | До / после | Ошибок до / после | calc_ms до / после |
-|---|---:|---:|---:|---:|---:|
-| 01_new_capabilities_faer.calc | 0.850800 | 0.960900 | 0.885× | 4 / 0 | 0.28 / 0.31 |
-| 02_accuracy_quadrature_stats_roots.calc | 2.306100 | 1.364900 | 1.690× | 0 / 0 | 1.58 / 0.77 |
-| 03_performance_fft_matrices_units.calc | 37.951800 | 31.644800 | 1.199× | 0 / 0 | 35.93 / 29.86 |
-
-Все 7 wall-clock замеров (мс):
-
-- `01_new_capabilities_faer.calc` / `app`: 1.221400, 0.782300, 0.759700, 0.814600, 0.894200, 0.850800, 1.127900
-- `01_new_capabilities_faer.calc` / `fork`: 0.918500, 0.951700, 1.037400, 1.131400, 1.004500, 0.960900, 0.851500
-- `02_accuracy_quadrature_stats_roots.calc` / `app`: 2.196200, 2.191300, 2.310400, 2.306100, 2.609600, 2.327700, 2.232700
-- `02_accuracy_quadrature_stats_roots.calc` / `fork`: 1.372100, 1.364900, 1.328800, 1.330700, 1.310500, 1.578800, 2.295700
-- `03_performance_fft_matrices_units.calc` / `app`: 37.391300, 38.170200, 42.676000, 37.951800, 37.758500, 40.162500, 37.741700
-- `03_performance_fft_matrices_units.calc` / `fork`: 31.644800, 31.319800, 32.795100, 36.394800, 31.408900, 31.512200, 32.393200
-
-## 01_new_capabilities_faer.calc
-
-| Регион / выражение | До (`app`) | После (`calcnote-math-exp`) |
-|---|---|---|
-| 3: `svds([3, 0; 0, 4; 0, 0]) =` | Ошибка: svds is not a known function | 2×1 matrix |
-| 4: `svd([1, 2; 3, 4; 5, 6]) =` | Ошибка: svd is not a known function | 7×2 matrix |
-| 5: `eigenvecs([0, -1; 1, 0]) =` | Ошибка: eigenvecs requires real eigenvalues | [0.7071067812, 0.7071067812i; 0.7071067812i, 0.7071067812] |
-| 6: `lsolve([1+1i, 2; 0, 3-1i], [3+1i; 3-1i]) =` | Ошибка: lsolve requires real numeric arguments | [1 + 2.2204460493×10⁻¹⁶i; 1] |
-| 7: `norm2([1, 1; 1, 1 + 1e-8]) =` | 2.000000005 | 2.000000005 |
-| 8: `cond2([1, 1; 1, 1 + 1e-8]) =` | 400000007.8352569342 | 399999993.9941473007 |
-
-## 02_accuracy_quadrature_stats_roots.calc
-
-| Регион / выражение | До (`app`) | После (`calcnote-math-exp`) |
-|---|---|---|
-| 3: `int(1/sqrt(x), x, 0, 1) =` | 1.9985725497 | 1.9999999829 |
-| 4: `int(ln(x), x, 0, 1) =` | -0.999998347 | -1 |
-| 5: `int(1/sqrt(1 - x^2), x, 0, 1) =` | 1.5697869671 | 1.5707963136 |
-| 7: `root(cos(x) - x, x, 0, 1) =` | 0.7390851378 | 0.7390851299 |
-| 8: `root(exp(-x) - x, x, 0, 1) =` | 0.5671432614 | 0.5671433368 |
-| 9: `root(x^5 - x - 1, x, 1, 2) =` | 1.1673039794 | 1.1673040213 |
-| 11: `qnorm(1e-15, 0, 1) =` | -7.9413453262 | -7.9413453262 |
-| 12: `qt(0.9999, 5) =` | 9.6775663009 | 9.6775663009 |
-| 13: `qchisq(0.999, 4) =` | 18.4668269529 | 18.4668269529 |
-| 14: `qF(0.99, 5, 10) =` | 5.6363261877 | 5.6363261877 |
-| 15: `pbeta(0.5, 2, 3) =` | 0.6875 | 0.6875 |
-| 16: `Seed(42)` | — (определение / без вывода) | — (определение / без вывода) |
-| 17: `rnd(10) =` | 7.4156487877 | 5.7359158091 |
-
-## 03_performance_fft_matrices_units.calc
-
-| Регион / выражение | До (`app`) | После (`calcnote-math-exp`) |
-|---|---|---|
-| 3: `prog(total <- 0 kJ; for(i, 1..5000, prog(speed <- 2 m / s; mass <- 3 kg; force <- 2 N; total <- total + mass * speed^2 / 2 + force * 1 m + 1 kJ)); total) =` | 5040000 J J | 5040000 J J |
-| 5: `N := 1000` | — (определение / без вывода) | — (определение / без вывода) |
-| 6: `f(i, j) := sin(2*π*i/N) + 0.5*cos(6*π*i/N)` | — (определение / без вывода) | — (определение / без вывода) |
-| 7: `v := matrix(N, 1, f)` | — (определение / без вывода) | — (определение / без вывода) |
-| 8: `S := cfft(v)` | — (определение / без вывода) | — (определение / без вывода) |
-| 9: `err_fft := norm(icfft(S) - v) =` | 2.612100096×10⁻¹⁴ | 1.1394925559×10⁻¹⁴ |
-| 11: `n := 36` | — (определение / без вывода) | — (определение / без вывода) |
-| 12: `g(i, j) := sin(i + 1) * cos(j + 1) + if(i == j, 5, 0.2 * (i - j) / n)` | — (определение / без вывода) | — (определение / без вывода) |
-| 13: `M := matrix(n, n, g)` | — (определение / без вывода) | — (определение / без вывода) |
-| 14: `P := M * M` | — (определение / без вывода) | — (определение / без вывода) |
-| 15: `ev := eigenvals(M)` | — (определение / без вывода) | — (определение / без вывода) |
-| 16: `tr(P) =` | 894.8465001752 | 894.8465001752 |
-| 17: `norm2(M) =` | 19.3946710679 | 19.3946710679 |
-
-## Проверка точности
-
-| Интеграл | Точное значение | Абс. ошибка до | Абс. ошибка после |
-|---|---:|---:|---:|
-| `int(1/sqrt(x), x, 0, 1) =` | 2 | 0.0014274503 | 1.71000000826e-08 |
-| `int(ln(x), x, 0, 1) =` | -1 | 1.65299999999e-06 | 0 |
-| `int(1/sqrt(1 - x^2), x, 0, 1) =` | 1.570796326794897 | 0.0010093596949 | 1.31948965088e-08 |
-
-Ошибки здесь рассчитаны по опубликованным строкам с 10 знаками, а не по скрытым внутренним значениям. Значения корней и квантилей приведены выше без заявления о превосходстве там, где строки совпадают. Различие `rnd` при одинаковом Seed означает смену генератора, а не улучшение точности. Знаки и порядок собственных векторов/SVD могут различаться между алгоритмами.
-
-## Воспроизведение и тест
-
-`cargo test --lib` включает `math::comparison_worksheet_tests::comparison_vault_calculates_without_errors`: загрузка всех трёх файлов и проверка каждого математического региона. Полный результат тестов указан ниже.
-
-`cargo test --lib`: **107 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out**, 103,77 с. Отдельная проверка новых листов: 1 passed, 0 failed (0,39 с).
-
-Полные ответы MCP (включая стандартные текстовые представления переменных и все регионы), а также исходные времена сохранены в `benchmark_results.json`. Строка единиц `5040000 J J` сохранена буквально: это вывод MCP, который дважды дописывает единицу.
-
-Матрицы, для которых MCP возвращает только размер, дополнительно раскрыты поэлементными запросами `eval_expression` (вне замера):
-
-- `svds([3, 0; 0, 4; 0, 0])` → `[4; 3]`
-- `svd([1, 2; 3, 4; 5, 6])` → `[0.2298476964, -0.8834610177; 0.5247448188, -0.2407824921; 0.8196419411, 0.4018960334; 9.5255180916, 0; 0, 0.5143005807; 0.6196294838, 0.7848944533; 0.7848944533, -0.6196294838]`
+Full timing samples and worksheet results are in `benchmark_results.json`. Worksheet 04 exercises 120 by 120 multiplication, LU, spectral norm, improper integrals (expected 1 and sqrt(pi)), Bessel batches and smoothing of 1000 samples. Faer uses sequential execution below dimension 64 and Rayon at or above 64; smoothing uses Rayon at 256 samples.

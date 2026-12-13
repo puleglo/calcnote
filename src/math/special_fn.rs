@@ -56,6 +56,13 @@ pub(super) fn call(name: &str, values: &[Value]) -> Option<Result<Value, String>
         if matches!(name, "DMS" | "hhmmss") {
             return sexagesimal(name, &values[0]);
         }
+        if matches!(name, "J0" | "Y0" | "K0") {
+            if let Value::Mat(m) = &values[0] {
+                if !is_dimless(&m.dims) || m.is_complex() { return Err(format!("{name} requires real dimensionless arguments")); }
+                let data = m.data.iter().map(|&x| evaluate(name, &[x])).collect::<Result<Vec<_>, _>>()?;
+                return Ok(Value::Mat(Matrix::real(m.rows, m.cols, data, NODIM)));
+            }
+        }
         let args = values
             .iter()
             .map(|v| v.plain_scalar(name))

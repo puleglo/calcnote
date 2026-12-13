@@ -1,0 +1,165 @@
+{
+  "version": 1,
+  "decimals": 10,
+  "regions": [
+    {
+      "id": 1,
+      "kind": "Text",
+      "x": 42,
+      "y": 40,
+      "text": "# Многопоточность и этап 1C",
+      "width": 900
+    },
+    {
+      "id": 2,
+      "kind": "Text",
+      "x": 42,
+      "y": 130,
+      "text": "## Матрица 120 × 120: LU",
+      "width": 900
+    },
+    {
+      "id": 3,
+      "kind": "Math",
+      "x": 42,
+      "y": 220,
+      "text": "n := 120"
+    },
+    {
+      "id": 4,
+      "kind": "Math",
+      "x": 42,
+      "y": 310,
+      "text": "g(i, j) := sin(i + 1) * cos(j + 1) + if(i == j, 8, 0.1 * (i - j) / n)"
+    },
+    {
+      "id": 5,
+      "kind": "Math",
+      "x": 42,
+      "y": 400,
+      "text": "M := matrix(n, n, g)"
+    },
+    {
+      "id": 6,
+      "kind": "Math",
+      "x": 42,
+      "y": 490,
+      "text": "P := M * M"
+    },
+    {
+      "id": 7,
+      "kind": "Math",
+      "x": 42,
+      "y": 580,
+      "text": "tr(P) ="
+    },
+    {
+      "id": 8,
+      "kind": "Math",
+      "x": 42,
+      "y": 670,
+      "text": "norm2(M) ="
+    },
+    {
+      "id": 9,
+      "kind": "Math",
+      "x": 42,
+      "y": 760,
+      "text": "LUP := lu(M)"
+    },
+    {
+      "id": 10,
+      "kind": "Text",
+      "x": 42,
+      "y": 850,
+      "text": "## Несобственные интегралы: 1 и √π",
+      "width": 900
+    },
+    {
+      "id": 11,
+      "kind": "Math",
+      "x": 42,
+      "y": 940,
+      "text": "int(exp(-x), x, 0, ∞) ="
+    },
+    {
+      "id": 12,
+      "kind": "Math",
+      "x": 42,
+      "y": 1030,
+      "text": "int(exp(-x^2), x, -∞, ∞) ="
+    },
+    {
+      "id": 13,
+      "kind": "Text",
+      "x": 42,
+      "y": 1120,
+      "text": "## Функции Бесселя: [3, 17]",
+      "width": 900
+    },
+    {
+      "id": 14,
+      "kind": "Math",
+      "x": 42,
+      "y": 1210,
+      "text": "v := linspace(3, 17, 200)"
+    },
+    {
+      "id": 15,
+      "kind": "Math",
+      "x": 42,
+      "y": 1300,
+      "text": "sum(J0(v)) ="
+    },
+    {
+      "id": 16,
+      "kind": "Math",
+      "x": 42,
+      "y": 1390,
+      "text": "sum(Y0(v)) ="
+    },
+    {
+      "id": 17,
+      "kind": "Math",
+      "x": 42,
+      "y": 1480,
+      "text": "sum(K0(v)) ="
+    },
+    {
+      "id": 18,
+      "kind": "Text",
+      "x": 42,
+      "y": 1570,
+      "text": "## Сглаживание: 1000 точек",
+      "width": 900
+    },
+    {
+      "id": 19,
+      "kind": "Math",
+      "x": 42,
+      "y": 1660,
+      "text": "xs := linspace(0, 10, 1000)"
+    },
+    {
+      "id": 20,
+      "kind": "Math",
+      "x": 42,
+      "y": 1750,
+      "text": "ys := sin(xs) + 0.1 * cos(7 * xs)"
+    },
+    {
+      "id": 21,
+      "kind": "Math",
+      "x": 42,
+      "y": 1840,
+      "text": "sm := ksmooth(xs, ys, 0.2)"
+    },
+    {
+      "id": 22,
+      "kind": "Math",
+      "x": 42,
+      "y": 1930,
+      "text": "mean(sm) ="
+    }
+  ]
+}

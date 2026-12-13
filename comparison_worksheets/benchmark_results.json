@@ -2,25 +2,25 @@
   "app": {
     "01_new_capabilities_faer.calc": {
       "wall_ms": [
-        1.2214,
-        0.7823,
-        0.7597,
-        0.8146,
-        0.8942,
-        0.8508,
-        1.1279
+        0.5166,
+        0.4392,
+        0.5945,
+        0.4375,
+        0.5541,
+        0.5967,
+        0.4714
       ],
       "calc_ms": [
-        0.34,
-        0.23,
-        0.21,
-        0.23,
-        0.3,
-        0.28,
-        0.31
+        0.15,
+        0.13,
+        0.17,
+        0.16,
+        0.15,
+        0.18,
+        0.17
       ],
       "detail": {
-        "calc_ms": 0.36,
+        "calc_ms": 0.12,
         "decimals": 10,
         "error_count": 4,
         "errors": [
@@ -45,7 +45,7 @@
             "text": "lsolve([1+1i, 2; 0, 3-1i], [3+1i; 3-1i]) ="
           }
         ],
-        "path": "comparison_worksheets/01_new_capabilities_faer.calc",
+        "path": "C:\\Users\\andrei\\Documents\\Craft Anything\\mathcad-2\\calcnote-math-exp\\comparison_worksheets\\01_new_capabilities_faer.calc",
         "region_count": 8,
         "regions": [
           {
@@ -116,29 +116,29 @@
     },
     "02_accuracy_quadrature_stats_roots.calc": {
       "wall_ms": [
-        2.1962,
-        2.1913,
-        2.3104,
-        2.3061,
-        2.6096,
-        2.3277,
-        2.2327
+        1.3266,
+        1.197,
+        1.1729,
+        1.2879,
+        1.8395,
+        1.6254,
+        1.5574
       ],
       "calc_ms": [
-        1.56,
-        1.55,
-        1.65,
-        1.56,
-        1.73,
-        1.58,
-        1.59
+        0.88,
+        0.83,
+        0.85,
+        0.86,
+        1.12,
+        0.95,
+        0.95
       ],
       "detail": {
-        "calc_ms": 1.51,
+        "calc_ms": 0.77,
         "decimals": 10,
         "error_count": 0,
         "errors": [],
-        "path": "comparison_worksheets/02_accuracy_quadrature_stats_roots.calc",
+        "path": "C:\\Users\\andrei\\Documents\\Craft Anything\\mathcad-2\\calcnote-math-exp\\comparison_worksheets\\02_accuracy_quadrature_stats_roots.calc",
         "region_count": 17,
         "regions": [
           {
@@ -278,29 +278,29 @@
     },
     "03_performance_fft_matrices_units.calc": {
       "wall_ms": [
-        37.3913,
-        38.1702,
-        42.676,
-        37.9518,
-        37.7585,
-        40.1625,
-        37.7417
+        18.8875,
+        18.7565,
+        19.4645,
+        18.9244,
+        18.9574,
+        18.5925,
+        19.0528
       ],
       "calc_ms": [
-        35.57,
-        36.14,
-        40.41,
-        35.93,
-        35.83,
-        38.16,
-        35.87
+        17.82,
+        17.52,
+        18.13,
+        17.6,
+        17.65,
+        17.33,
+        17.75
       ],
       "detail": {
-        "calc_ms": 35.77,
+        "calc_ms": 17.44,
         "decimals": 10,
         "error_count": 0,
         "errors": [],
-        "path": "comparison_worksheets/03_performance_fft_matrices_units.calc",
+        "path": "C:\\Users\\andrei\\Documents\\Craft Anything\\mathcad-2\\calcnote-math-exp\\comparison_worksheets\\03_performance_fft_matrices_units.calc",
         "region_count": 17,
         "regions": [
           {
@@ -470,34 +470,280 @@
           }
         ]
       }
+    },
+    "04_multithreading_and_stage1c.calc": {
+      "wall_ms": [
+        109.9972,
+        111.727,
+        112.9846,
+        111.4186,
+        109.541,
+        108.1882,
+        110.2264
+      ],
+      "calc_ms": [
+        109.17,
+        110.81,
+        112.2,
+        110.72,
+        108.83,
+        107.52,
+        109.61
+      ],
+      "detail": {
+        "calc_ms": 108.5,
+        "decimals": 10,
+        "error_count": 3,
+        "errors": [
+          {
+            "error": "expected a number, got a matrix",
+            "id": 15,
+            "text": "sum(J0(v)) ="
+          },
+          {
+            "error": "expected a number, got a matrix",
+            "id": 16,
+            "text": "sum(Y0(v)) ="
+          },
+          {
+            "error": "expected a number, got a matrix",
+            "id": 17,
+            "text": "sum(K0(v)) ="
+          }
+        ],
+        "path": "C:\\Users\\andrei\\Documents\\Craft Anything\\mathcad-2\\calcnote-math-exp\\comparison_worksheets\\04_multithreading_and_stage1c.calc",
+        "region_count": 22,
+        "regions": [
+          {
+            "id": 1,
+            "kind": "Text",
+            "text": "# Многопоточность и этап 1C",
+            "x": 42.0,
+            "y": 40.0
+          },
+          {
+            "id": 2,
+            "kind": "Text",
+            "text": "## Матрица 120 × 120: LU",
+            "x": 42.0,
+            "y": 130.0
+          },
+          {
+            "id": 3,
+            "kind": "Math",
+            "text": "n := 120",
+            "x": 42.0,
+            "y": 220.0
+          },
+          {
+            "id": 4,
+            "kind": "Math",
+            "text": "g(i, j) := sin(i + 1) * cos(j + 1) + if(i == j, 8, 0.1 * (i - j) / n)",
+            "x": 42.0,
+            "y": 310.0
+          },
+          {
+            "id": 5,
+            "kind": "Math",
+            "text": "M := matrix(n, n, g)",
+            "x": 42.0,
+            "y": 400.0
+          },
+          {
+            "id": 6,
+            "kind": "Math",
+            "text": "P := M * M",
+            "x": 42.0,
+            "y": 490.0
+          },
+          {
+            "id": 7,
+            "kind": "Math",
+            "result": "7661.7595184736",
+            "text": "tr(P) =",
+            "x": 42.0,
+            "y": 580.0
+          },
+          {
+            "id": 8,
+            "kind": "Math",
+            "result": "61.0918383971",
+            "text": "norm2(M) =",
+            "x": 42.0,
+            "y": 670.0
+          },
+          {
+            "id": 9,
+            "kind": "Math",
+            "text": "LUP := lu(M)",
+            "x": 42.0,
+            "y": 760.0
+          },
+          {
+            "id": 10,
+            "kind": "Text",
+            "text": "## Несобственные интегралы: 1 и √π",
+            "x": 42.0,
+            "y": 850.0
+          },
+          {
+            "id": 11,
+            "kind": "Math",
+            "result": "NaN",
+            "text": "int(exp(-x), x, 0, ∞) =",
+            "x": 42.0,
+            "y": 940.0
+          },
+          {
+            "id": 12,
+            "kind": "Math",
+            "result": "NaN",
+            "text": "int(exp(-x^2), x, -∞, ∞) =",
+            "x": 42.0,
+            "y": 1030.0
+          },
+          {
+            "id": 13,
+            "kind": "Text",
+            "text": "## Функции Бесселя: [3, 17]",
+            "x": 42.0,
+            "y": 1120.0
+          },
+          {
+            "id": 14,
+            "kind": "Math",
+            "text": "v := linspace(3, 17, 200)",
+            "x": 42.0,
+            "y": 1210.0
+          },
+          {
+            "error": "expected a number, got a matrix",
+            "id": 15,
+            "kind": "Math",
+            "text": "sum(J0(v)) =",
+            "x": 42.0,
+            "y": 1300.0
+          },
+          {
+            "error": "expected a number, got a matrix",
+            "id": 16,
+            "kind": "Math",
+            "text": "sum(Y0(v)) =",
+            "x": 42.0,
+            "y": 1390.0
+          },
+          {
+            "error": "expected a number, got a matrix",
+            "id": 17,
+            "kind": "Math",
+            "text": "sum(K0(v)) =",
+            "x": 42.0,
+            "y": 1480.0
+          },
+          {
+            "id": 18,
+            "kind": "Text",
+            "text": "## Сглаживание: 1000 точек",
+            "x": 42.0,
+            "y": 1570.0
+          },
+          {
+            "id": 19,
+            "kind": "Math",
+            "text": "xs := linspace(0, 10, 1000)",
+            "x": 42.0,
+            "y": 1660.0
+          },
+          {
+            "id": 20,
+            "kind": "Math",
+            "text": "ys := sin(xs) + 0.1 * cos(7 * xs)",
+            "x": 42.0,
+            "y": 1750.0
+          },
+          {
+            "id": 21,
+            "kind": "Math",
+            "text": "sm := ksmooth(xs, ys, 0.2)",
+            "x": 42.0,
+            "y": 1840.0
+          },
+          {
+            "id": 22,
+            "kind": "Math",
+            "result": "0.1855584734",
+            "text": "mean(sm) =",
+            "x": 42.0,
+            "y": 1930.0
+          }
+        ],
+        "vars": [
+          {
+            "name": "n",
+            "value": "120"
+          },
+          {
+            "name": "g(i, j)",
+            "value": "function"
+          },
+          {
+            "name": "M",
+            "value": "120×120 matrix"
+          },
+          {
+            "name": "P",
+            "value": "120×120 matrix"
+          },
+          {
+            "name": "LUP",
+            "value": "120×360 matrix"
+          },
+          {
+            "name": "v",
+            "value": "200×1 matrix"
+          },
+          {
+            "name": "xs",
+            "value": "1000×1 matrix"
+          },
+          {
+            "name": "ys",
+            "value": "1000×1 matrix"
+          },
+          {
+            "name": "sm",
+            "value": "1000×1 matrix"
+          }
+        ]
+      }
     }
   },
   "fork": {
     "01_new_capabilities_faer.calc": {
       "wall_ms": [
-        0.9185,
-        0.9517,
-        1.0374,
-        1.1314,
-        1.0045,
-        0.9609,
-        0.8515
+        0.5521,
+        0.4193,
+        0.4202,
+        0.533,
+        0.4872,
+        0.5303,
+        0.5065
       ],
       "calc_ms": [
-        0.29,
-        0.31,
-        0.35,
-        0.42,
-        0.38,
-        0.3,
-        0.29
+        0.18,
+        0.16,
+        0.16,
+        0.22,
+        0.18,
+        0.19,
+        0.18
       ],
       "detail": {
-        "calc_ms": 0.28,
+        "calc_ms": 0.17,
         "decimals": 10,
         "error_count": 0,
         "errors": [],
-        "path": "comparison_worksheets/01_new_capabilities_faer.calc",
+        "path": "C:\\Users\\andrei\\Documents\\Craft Anything\\mathcad-2\\calcnote-math-exp\\comparison_worksheets\\01_new_capabilities_faer.calc",
         "region_count": 8,
         "regions": [
           {
@@ -568,29 +814,29 @@
     },
     "02_accuracy_quadrature_stats_roots.calc": {
       "wall_ms": [
-        1.3721,
-        1.3649,
-        1.3288,
-        1.3307,
-        1.3105,
-        1.5788,
-        2.2957
+        0.7432,
+        0.6872,
+        0.7274,
+        0.7209,
+        0.6869,
+        0.6972,
+        0.7311
       ],
       "calc_ms": [
-        0.77,
-        0.77,
-        0.76,
-        0.74,
-        0.77,
-        0.84,
-        1.25
+        0.46,
+        0.42,
+        0.44,
+        0.44,
+        0.44,
+        0.45,
+        0.45
       ],
       "detail": {
-        "calc_ms": 1.09,
+        "calc_ms": 0.45,
         "decimals": 10,
         "error_count": 0,
         "errors": [],
-        "path": "comparison_worksheets/02_accuracy_quadrature_stats_roots.calc",
+        "path": "C:\\Users\\andrei\\Documents\\Craft Anything\\mathcad-2\\calcnote-math-exp\\comparison_worksheets\\02_accuracy_quadrature_stats_roots.calc",
         "region_count": 17,
         "regions": [
           {
@@ -730,29 +976,29 @@
     },
     "03_performance_fft_matrices_units.calc": {
       "wall_ms": [
-        31.6448,
-        31.3198,
-        32.7951,
-        36.3948,
-        31.4089,
-        31.5122,
-        32.3932
+        21.0043,
+        22.0074,
+        21.425,
+        21.3531,
+        22.1034,
+        22.9104,
+        21.4249
       ],
       "calc_ms": [
-        29.86,
-        29.4,
-        31.08,
-        34.28,
-        29.46,
-        29.61,
-        30.35
+        20.05,
+        20.91,
+        20.43,
+        20.36,
+        20.51,
+        21.62,
+        20.42
       ],
       "detail": {
-        "calc_ms": 30.14,
+        "calc_ms": 20.74,
         "decimals": 10,
         "error_count": 0,
         "errors": [],
-        "path": "comparison_worksheets/03_performance_fft_matrices_units.calc",
+        "path": "C:\\Users\\andrei\\Documents\\Craft Anything\\mathcad-2\\calcnote-math-exp\\comparison_worksheets\\03_performance_fft_matrices_units.calc",
         "region_count": 17,
         "regions": [
           {
@@ -919,6 +1165,236 @@
           {
             "name": "ev",
             "value": "[5; 5; 5; 5; 5; 5; 5; 5; 5; 5; 5; 5; 5; 5; 5; 5; 5; 5; 5; 5; 5; 5; 5; 5; 5; 5; 5; 5; 5; 5; 5; 5; 5; 5.0255527279 - 2.1277843452i; 5.0255527279 + 2.1277843452i; 5.328139654]"
+          }
+        ]
+      }
+    },
+    "04_multithreading_and_stage1c.calc": {
+      "wall_ms": [
+        38.8722,
+        40.0565,
+        39.8841,
+        35.8337,
+        36.8188,
+        39.5448,
+        39.1213
+      ],
+      "calc_ms": [
+        38.17,
+        39.19,
+        38.77,
+        35.06,
+        36.08,
+        38.77,
+        38.35
+      ],
+      "detail": {
+        "calc_ms": 38.69,
+        "decimals": 10,
+        "error_count": 0,
+        "errors": [],
+        "path": "C:\\Users\\andrei\\Documents\\Craft Anything\\mathcad-2\\calcnote-math-exp\\comparison_worksheets\\04_multithreading_and_stage1c.calc",
+        "region_count": 22,
+        "regions": [
+          {
+            "id": 1,
+            "kind": "Text",
+            "text": "# Многопоточность и этап 1C",
+            "x": 42.0,
+            "y": 40.0
+          },
+          {
+            "id": 2,
+            "kind": "Text",
+            "text": "## Матрица 120 × 120: LU",
+            "x": 42.0,
+            "y": 130.0
+          },
+          {
+            "id": 3,
+            "kind": "Math",
+            "text": "n := 120",
+            "x": 42.0,
+            "y": 220.0
+          },
+          {
+            "id": 4,
+            "kind": "Math",
+            "text": "g(i, j) := sin(i + 1) * cos(j + 1) + if(i == j, 8, 0.1 * (i - j) / n)",
+            "x": 42.0,
+            "y": 310.0
+          },
+          {
+            "id": 5,
+            "kind": "Math",
+            "text": "M := matrix(n, n, g)",
+            "x": 42.0,
+            "y": 400.0
+          },
+          {
+            "id": 6,
+            "kind": "Math",
+            "text": "P := M * M",
+            "x": 42.0,
+            "y": 490.0
+          },
+          {
+            "id": 7,
+            "kind": "Math",
+            "result": "7661.7595184736",
+            "text": "tr(P) =",
+            "x": 42.0,
+            "y": 580.0
+          },
+          {
+            "id": 8,
+            "kind": "Math",
+            "result": "61.0918383971",
+            "text": "norm2(M) =",
+            "x": 42.0,
+            "y": 670.0
+          },
+          {
+            "id": 9,
+            "kind": "Math",
+            "text": "LUP := lu(M)",
+            "x": 42.0,
+            "y": 760.0
+          },
+          {
+            "id": 10,
+            "kind": "Text",
+            "text": "## Несобственные интегралы: 1 и √π",
+            "x": 42.0,
+            "y": 850.0
+          },
+          {
+            "id": 11,
+            "kind": "Math",
+            "result": "1",
+            "text": "int(exp(-x), x, 0, ∞) =",
+            "x": 42.0,
+            "y": 940.0
+          },
+          {
+            "id": 12,
+            "kind": "Math",
+            "result": "1.7724538509",
+            "text": "int(exp(-x^2), x, -∞, ∞) =",
+            "x": 42.0,
+            "y": 1030.0
+          },
+          {
+            "id": 13,
+            "kind": "Text",
+            "text": "## Функции Бесселя: [3, 17]",
+            "x": 42.0,
+            "y": 1120.0
+          },
+          {
+            "id": 14,
+            "kind": "Math",
+            "text": "v := linspace(3, 17, 200)",
+            "x": 42.0,
+            "y": 1210.0
+          },
+          {
+            "id": 15,
+            "kind": "Math",
+            "result": "-6.9643912239",
+            "text": "sum(J0(v)) =",
+            "x": 42.0,
+            "y": 1300.0
+          },
+          {
+            "id": 16,
+            "kind": "Math",
+            "result": "-0.2211373894",
+            "text": "sum(Y0(v)) =",
+            "x": 42.0,
+            "y": 1390.0
+          },
+          {
+            "id": 17,
+            "kind": "Math",
+            "result": "0.4560906298",
+            "text": "sum(K0(v)) =",
+            "x": 42.0,
+            "y": 1480.0
+          },
+          {
+            "id": 18,
+            "kind": "Text",
+            "text": "## Сглаживание: 1000 точек",
+            "x": 42.0,
+            "y": 1570.0
+          },
+          {
+            "id": 19,
+            "kind": "Math",
+            "text": "xs := linspace(0, 10, 1000)",
+            "x": 42.0,
+            "y": 1660.0
+          },
+          {
+            "id": 20,
+            "kind": "Math",
+            "text": "ys := sin(xs) + 0.1 * cos(7 * xs)",
+            "x": 42.0,
+            "y": 1750.0
+          },
+          {
+            "id": 21,
+            "kind": "Math",
+            "text": "sm := ksmooth(xs, ys, 0.2)",
+            "x": 42.0,
+            "y": 1840.0
+          },
+          {
+            "id": 22,
+            "kind": "Math",
+            "result": "0.1855584734",
+            "text": "mean(sm) =",
+            "x": 42.0,
+            "y": 1930.0
+          }
+        ],
+        "vars": [
+          {
+            "name": "n",
+            "value": "120"
+          },
+          {
+            "name": "g(i, j)",
+            "value": "function"
+          },
+          {
+            "name": "M",
+            "value": "120×120 matrix"
+          },
+          {
+            "name": "P",
+            "value": "120×120 matrix"
+          },
+          {
+            "name": "LUP",
+            "value": "120×360 matrix"
+          },
+          {
+            "name": "v",
+            "value": "200×1 matrix"
+          },
+          {
+            "name": "xs",
+            "value": "1000×1 matrix"
+          },
+          {
+            "name": "ys",
+            "value": "1000×1 matrix"
+          },
+          {
+            "name": "sm",
+            "value": "1000×1 matrix"
           }
         ]
       }

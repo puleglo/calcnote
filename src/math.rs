@@ -1,4 +1,5 @@
 //! The calculation engine: parsing, units, values and evaluation.
+use rayon::prelude::*;
 
 use faer::linalg::solvers::Solve;
 
@@ -1488,6 +1489,7 @@ fn mul(a: &Value, b: &Value) -> Result<Value, String> {
             if m.cols != n.rows {
                 return Err(format!("can't multiply {}×{} by {}×{}", m.rows, m.cols, n.rows, n.cols));
             }
+            let _parallelism = adaptive_faer(m.rows.max(n.rows), m.cols.max(n.cols));
             if m.is_complex() || n.is_complex() {
                 return Ok(Value::Mat(from_dense((&dense(m) * &dense(n)).as_ref(), dims)));
             }
@@ -1519,6 +1521,23 @@ fn div(a: &Value, b: &Value) -> Result<Value, String> {
 
 
 
+// High-level faer solvers read a process-wide setting. Hold this guard for
+// the complete operation and restore the previous setting, including on unwind.
+static FAER_PAR_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+struct FaerParallelism {
+    previous: faer::Par,
+    _lock: std::sync::MutexGuard<'static, ()>,
+}
+impl Drop for FaerParallelism {
+    fn drop(&mut self) { faer::set_global_parallelism(self.previous); }
+}
+fn adaptive_faer(rows: usize, cols: usize) -> FaerParallelism {
+    let lock = FAER_PAR_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let previous = faer::get_global_parallelism();
+    faer::set_global_parallelism(if rows.max(cols) < 64 { faer::Par::Seq } else { faer::Par::rayon(0) });
+    FaerParallelism { previous, _lock: lock }
+}
+
 fn dense_real(m: &Matrix) -> faer::Mat<f64> {
     faer::Mat::from_fn(m.rows, m.cols, |i,j| m.get(i,j))
 }
@@ -1534,6 +1553,7 @@ fn real_data(a: faer::MatRef<'_, f64>) -> Vec<f64> {
     (0..a.nrows()).flat_map(|i| (0..a.ncols()).map(move |j| a[(i,j)])).collect()
 }
 fn dense_solve(a: &Matrix, b: &Matrix) -> Result<Matrix,String> {
+    let _parallelism = adaptive_faer(a.rows, a.cols);
     let lu=dense(a).partial_piv_lu();
     if (0..a.rows).any(|i| lu.U()[(i,i)].norm()<1e-300) { return Err("matrix is singular".into()); }
     Ok(from_dense(lu.solve(dense(b)).as_ref(),dims_add(&b.dims,&a.dims,-1.0)))
@@ -1545,6 +1565,7 @@ fn invert(m: &Matrix) -> Result<Matrix, String> {
 }
 
 fn det(m: &Matrix) -> Result<f64, String> {
+    let _parallelism = adaptive_faer(m.rows, m.cols);
     if m.rows != m.cols { return Err("determinant needs a square matrix".into()); }
     Ok(dense_real(m).determinant())
 }
@@ -1606,6 +1627,7 @@ fn pow(a: &Value, b: &Value) -> Result<Value, String> {
 fn determinant(m: &Matrix) -> Result<Value, String> {
     if m.rows != m.cols { return Err("determinant needs a square matrix".into()); }
     if !m.is_complex() { return Ok(Value::Num(det(m)?,dims_scale(&m.dims,m.rows as f64))); }
+    let _parallelism = adaptive_faer(m.rows, m.cols);
     let z=dense(m).determinant();
     Ok(Value::from_complex(Complex::new(z.re,z.im),dims_scale(&m.dims,m.rows as f64)))
 }
@@ -3692,7 +3714,7 @@ fn call(name: &str, args: &[Expr], env: &Env) -> Result<Value, String> {
                     if !bandwidth.is_finite() || bandwidth <= 0.0 {
                         return Err("ksmooth requires a positive finite bandwidth".into());
                     }
-                    let smoothed = x.iter().map(|query| {
+                    let smooth = |query: &f64| {
                         let (mut weighted, mut weights) = (0.0, 0.0);
                         for (&sample, &value) in x.iter().zip(y) {
                             let weight = (-0.5 * ((sample - query) / bandwidth).powi(2)).exp();
@@ -3700,7 +3722,8 @@ fn call(name: &str, args: &[Expr], env: &Env) -> Result<Value, String> {
                             weights += weight;
                         }
                         weighted / weights
-                    }).collect();
+                    };
+                    let smoothed = if x.len() >= 256 { x.par_iter().map(smooth).collect() } else { x.iter().map(smooth).collect() };
                     Ok(column(smoothed, vals[1].dims()))
                 }
                 _ => {
@@ -4057,6 +4080,7 @@ fn matrix_algorithm(name: &str, m: Matrix) -> Result<Value, String> {
     }
     if matches!(name,"lu"|"cholesky"|"eigenvals"|"eigenvecs") && rows!=cols { return Err(format!("{name} requires a square matrix")); }
     if matches!(name,"lu"|"qr"|"svd") && !is_dimless(&m.dims) { return Err(format!("{name} requires a dimensionless matrix to combine the factors")); }
+    let _parallelism = adaptive_faer(rows, cols);
     let a=dense(&m);
     let output=|a: faer::Mat<num_complex::Complex64>,d| Ok(Value::Mat(from_dense(a.as_ref(),d)));
     match name {
@@ -4289,6 +4313,7 @@ fn lcm_u64(a: u64, b: u64) -> u64 {
 
 /// Faer partial-pivot LU solve for `A X = B` (`A` is `n × n`, `B` is `n × m_cols`).
 fn solve_linear_sys(a: &[f64], b: &[f64], n: usize, m_cols: usize) -> Result<Vec<f64>, String> {
+    let _parallelism = adaptive_faer(n, n);
     let lu=faer::Mat::from_fn(n,n,|i,j| a[i*n+j]).partial_piv_lu();
     if (0..n).any(|i| lu.U()[(i,i)].abs()<1e-300) { return Err("matrix is singular".into()); }
     Ok(real_data(lu.solve(faer::Mat::from_fn(n,m_cols,|i,j| b[i*m_cols+j])).as_ref()))
@@ -4296,6 +4321,7 @@ fn solve_linear_sys(a: &[f64], b: &[f64], n: usize, m_cols: usize) -> Result<Vec
 
 /// Spectral norm: largest singular value, without forming a Gram matrix.
 fn spectral_norm(m: &Matrix) -> f64 {
+    let _parallelism = adaptive_faer(m.rows, m.cols);
     if m.rows.min(m.cols)==0 { return 0.0; }
     if m.is_complex() {
         dense(m).singular_values().map(|s| s[0]).unwrap_or(f64::NAN)
@@ -6082,6 +6108,7 @@ mod comparison_worksheet_tests {
             "01_new_capabilities_faer.calc",
             "02_accuracy_quadrature_stats_roots.calc",
             "03_performance_fft_matrices_units.calc",
+            "04_multithreading_and_stage1c.calc",
         ] {
             let path = base.join(name);
             let sheet = crate::vault::load(&path).expect("load comparison worksheet");
