@@ -1434,6 +1434,9 @@ fn emit_apply(el: &XmlElem) -> (String, u8) {
     let args = flatten_apply_args(raw_args);
 
     match op.name.as_str() {
+        "matcol" | "matrow" if args.len() == 2 => {
+            (format!("{}({}, {})", if op.name == "matcol" { "col" } else { "row" }, expr_str(args[0]), expr_str(args[1])), 7)
+        }
         "plus" if args.len() >= 2 => {
             let mut acc = wrap_if(emit_expr(args[0]), 2);
             for a in &args[1..] {
@@ -2406,9 +2409,15 @@ fn emit_stmt(
         Stmt::IndexDefine { name, indices, expr, show, .. } => {
             let _ = writeln!(out, "{pad}<ml:define>");
             let _ = writeln!(out, "{pad}\t<ml:apply>");
-            let _ = writeln!(out, "{pad}\t\t<ml:indexer />");
+            let column_index = match indices.as_slice() {
+                [Expr::Call(tag, args)] if tag == "__column_target" => Some(&args[0]),
+                _ => None,
+            };
+            let _ = writeln!(out, "{pad}\t\t<ml:{} />", if column_index.is_some() { "matcol" } else { "indexer" });
             emit_id_xml(out, name, indent + 2);
-            if indices.len() == 1 {
+            if let Some(index) = column_index {
+                emit_expr_xml(out, index, indent + 2);
+            } else if indices.len() == 1 {
                 emit_expr_xml(out, &indices[0], indent + 2);
             } else {
                 let _ = writeln!(out, "{pad}\t\t<ml:sequence>");
@@ -2698,9 +2707,15 @@ fn emit_prog_stmt_xml(out: &mut String, stmt: &ProgStmt, indent: usize) {
         ProgStmt::LocalIndexDef(name, indices, expr) => {
             let _ = writeln!(out, "{pad}<ml:localDefine>");
             let _ = writeln!(out, "{pad}\t<ml:apply>");
-            let _ = writeln!(out, "{pad}\t\t<ml:indexer />");
+            let column_index = match indices.as_slice() {
+                [Expr::Call(tag, args)] if tag == "__column_target" => Some(&args[0]),
+                _ => None,
+            };
+            let _ = writeln!(out, "{pad}\t\t<ml:{} />", if column_index.is_some() { "matcol" } else { "indexer" });
             emit_id_xml(out, name, indent + 2);
-            if indices.len() == 1 {
+            if let Some(index) = column_index {
+                emit_expr_xml(out, index, indent + 2);
+            } else if indices.len() == 1 {
                 emit_expr_xml(out, &indices[0], indent + 2);
             } else {
                 let _ = writeln!(out, "{pad}\t\t<ml:sequence>");
@@ -2755,6 +2770,14 @@ fn emit_prog_stmt_xml(out: &mut String, stmt: &ProgStmt, indent: usize) {
 }
 
 fn emit_call_xml(out: &mut String, name: &str, args: &[Expr], indent: usize) {
+    if matches!(name, "col" | "row") && args.len() == 2 {
+        let pad = "\t".repeat(indent);
+        let _ = writeln!(out, "{pad}<ml:apply><ml:{} />", if name == "col" { "matcol" } else { "matrow" });
+        for arg in args { emit_expr_xml(out, arg, indent + 1); }
+        let _ = writeln!(out, "{pad}</ml:apply>");
+        return;
+    }
+
     let pad = "\t".repeat(indent);
     match name {
         "sqrt" if args.len() == 1 => {
@@ -2930,6 +2953,25 @@ pub(crate) fn xml_escape(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn matrix_axis_operators_roundtrip() {
+        for (op, fun) in [("matcol", "col"), ("matrow", "row")] {
+            let xml = format!("<ml:apply><ml:{op}/><ml:id>M</ml:id><ml:real>1</ml:real></ml:apply>");
+            let element = super::parse_xml(&xml).unwrap();
+            assert_eq!(super::expr_str(&element), format!("{fun}(M, 1)"));
+            let mut out = String::new();
+            super::emit_expr_xml(&mut out, &crate::math::parse_expr(&format!("{fun}(M, 1)")).unwrap(), 0);
+            assert_eq!(super::expr_str(&super::parse_xml(&out).unwrap()), format!("{fun}(M, 1)"));
+        }
+    }
+
+    #[test]
+    fn scale_integration_does_not_repeat_constant_extraction() {
+        let env = crate::math::Env::standard();
+        let expr = crate::math::parse_expr("int(c / sqrt(k * y), y)").unwrap();
+        let _ = crate::symbolic::eval_symbolic(&expr, &[], &env);
+    }
+
     use super::*;
     use std::path::Path;
 

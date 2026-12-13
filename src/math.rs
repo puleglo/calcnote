@@ -1080,6 +1080,16 @@ impl Parser {
             let expr = self.range_or_expr()?;
             return Ok(ProgStmt::LocalDef(name, expr));
         }
+        if matches!(self.peek(), Some(Tok::Ident(n)) if n == "col") {
+            let save = self.p;
+            if let Ok(Expr::Call(_, args)) = self.expr() {
+                if self.eat("<-") {
+                    let (name, indices) = column_target(&args)?;
+                    return Ok(ProgStmt::LocalIndexDef(name, indices, self.range_or_expr()?));
+                }
+            }
+            self.p = save;
+        }
         if matches!(self.peek(), Some(Tok::Ident(_))) && matches!(self.t.get(self.p + 1), Some(Tok::Op("["))) {
             let save = self.p;
             let name = match self.peek().cloned() {
@@ -1227,6 +1237,12 @@ pub fn parse_stmt(src: &str) -> Result<Stmt, String> {
             let target = parse_all(lhs.to_vec())?;
             let names = ode::unknown_names(&target)?;
             return Ok(Stmt::MultiDefine { names, expr, show, unit: unit.map(|u| crate::symbolic::format_expr(&u)) });
+        }
+        if matches!(lhs.first(), Some(Tok::Ident(n)) if n == "col") {
+            if let Expr::Call(_, args) = parse_all(lhs.to_vec())? {
+                let (name, indices) = column_target(&args)?;
+                return Ok(Stmt::IndexDefine { name, indices, expr, show, unit });
+            }
         }
         return match lhs {
             [Tok::Ident(n)] => Ok(Stmt::Define { name: n.clone(), expr, show, unit }),
@@ -2162,7 +2178,40 @@ fn exec_prog_block(stmts: &[ProgStmt], local_env: &mut Env) -> Result<ProgFlow, 
 }
 
 /// Assign to a 1D vector or 2D matrix variable (creating or growing it as needed).
+// A column target shares the indexed-assignment statement and execution path.
+fn column_target(args: &[Expr]) -> Result<(String, Vec<Expr>), String> {
+    match args {
+        [Expr::Var(name), index] => Ok((name.clone(), vec![Expr::Call("__column_target".into(), vec![index.clone()])])),
+        _ => Err("column assignment expects col(variable, index)".into()),
+    }
+}
+
 pub fn assign_index(name: &str, indices: &[Expr], expr: &Expr, env: &mut Env) -> Result<Value, String> {
+    if let [Expr::Call(tag, args)] = indices {
+        if tag == "__column_target" {
+            let raw = eval(&args[0], env)?.plain_scalar("column index")? - env.origin();
+            if !raw.is_finite() || raw < 0.0 || raw.fract() != 0.0 || raw >= 250_000.0 {
+                return Err("column index out of range".into());
+            }
+            let value = eval(expr, env)?;
+            let Value::Mat(v) = &value else { return Err("column assignment requires a vector".into()); };
+            if v.cols != 1 || v.rows == 0 { return Err("column assignment requires a column vector".into()); }
+            let mut m = match env.get_var(name) {
+                Some(Binding::Val(Value::Mat(m))) => m.clone(),
+                None => Matrix::real(0, 0, vec![], v.dims),
+                _ => return Err("column assignment requires a matrix variable".into()),
+            };
+            if !m.is_empty() && !dims_eq(&m.dims, &v.dims) { return Err("matrix elements must have matching units".into()); }
+            let (rows, cols) = (m.rows.max(v.rows), m.cols.max(raw as usize + 1));
+            if rows.saturating_mul(cols) > 250_000 { return Err("matrix exceeds maximum size (250,000 elements)".into()); }
+            m.dims = v.dims;
+            m.resize_grow(rows, cols);
+            for r in 0..v.rows { m.set_rc(r, raw as usize, v.at(r)); }
+            env.vars.insert(name.to_owned(), Binding::Val(Value::Mat(m)));
+            return Ok(value);
+        }
+    }
+
     if indices.is_empty() || indices.len() > 2 {
         return Err("only 1D and 2D indexing is supported".into());
     }
@@ -2986,6 +3035,12 @@ pub fn bind_odesolve(name: &str, expr: &Expr, env: &mut Env) -> Option<Result<St
 }
 
 fn call(name: &str, args: &[Expr], env: &Env) -> Result<Value, String> {
+    // Shape queries must not copy the entire matrix in per-element expressions.
+    if matches!(name, "rows" | "cols" | "length") && args.len() == 1 && env.get_func(name).is_none() {
+        if let Some(Binding::Val(Value::Mat(m))) = unwrap_var_name(&args[0]).and_then(|n| env.get_var(n)) {
+            return Ok(Value::num(match name { "rows" => m.rows, "cols" => m.cols, _ => m.len() } as f64));
+        }
+    }
     if let Some(r) = special(name, args, env) {
         return r;
     }
@@ -3925,11 +3980,13 @@ fn call(name: &str, args: &[Expr], env: &Env) -> Result<Value, String> {
             let guess = if vals.len() == 3 { Some(vector(2)?) } else { None };
             Ok(column(nonlinear_fit(name, x, y, guess)?, NODIM))
         }
-        "col" => {
+        "col" | "row" => {
             need(2)?;
             let m = mat(&vals[0]);
-            let col = axis_index(&vals[1], "column", m.cols)?;
-            Ok(column((0..m.rows).map(|row| m.get(row, col)).collect(), m.dims))
+            let is_col = name == "col";
+            let i = axis_index(&vals[1], if is_col { "column" } else { "row" }, if is_col { m.cols } else { m.rows })?;
+            let (rows, cols) = if is_col { (m.rows, 1) } else { (1, m.cols) };
+            Ok(Value::Mat(Matrix::from_complex(rows, cols, (0..rows*cols).map(|k| if is_col { m.at(k*m.cols+i) } else { m.at(i*m.cols+k) }), m.dims, false)))
         }
         "vlookup" | "hlookup" => {
             need(3)?;
@@ -5375,10 +5432,30 @@ mod tests {
                     env.funcs.insert(name.clone(), Arc::new(UserFunc::new_named(name, params, expr, &env)));
                 }
                 Stmt::Eval { expr, .. } | Stmt::Bare(expr) => last = Some(eval(&expr, &env).unwrap()),
-                Stmt::MultiDefine { .. } | Stmt::IndexDefine { .. } | Stmt::SymEval { .. } => {}
+                Stmt::IndexDefine { name, indices, expr, .. } => { assign_index(&name, &indices, &expr, &mut env).unwrap(); }
+                Stmt::MultiDefine { .. } | Stmt::SymEval { .. } => {}
             }
         }
         last.unwrap()
+    }
+
+    #[test]
+    fn image_shape_query_in_index_assignment() {
+        let mut env = Env::standard();
+        env.vars.insert("M".into(), Binding::Val(Value::Mat(Matrix::real(200, 200, vec![0.; 40_000], NODIM))));
+        env.vars.insert("noise".into(), Binding::Val(Value::Mat(Matrix::real(40_000, 1, (0..40_000).map(|i| i as f64).collect(), NODIM))));
+        for name in ["i", "j"] { env.vars.insert(name.into(), Binding::Val(eval(&parse_expr("0..199").unwrap(), &env).unwrap())); }
+        let v = assign_index("N", &[Expr::Var("i".into()), Expr::Var("j".into())], &parse_expr("noise[i * cols(M) + j]").unwrap(), &mut env).unwrap();
+        let Value::Mat(m) = v else { panic!() };
+        assert_eq!(m.get(199, 199), 39_999.);
+    }
+
+    #[test]
+    fn column_assignment_origin_and_program() {
+        assert_column(&["col(X, 2) := [3; 4]", "col(X, 2)"], &[3., 4.]);
+        assert_column(&["ORIGIN := 1", "col(X, 2) := [3; 4]", "col(X, 2)"], &[3., 4.]);
+        assert_column(&["prog(col(X, 2) <- [3; 4]; col(X, 2))"], &[3., 4.]);
+        assert_column(&["ORIGIN := 1", "prog(col(X, 2) <- [3; 4]; col(X, 2))"], &[3., 4.]);
     }
 
     fn assert_close(actual: f64, expected: f64) {

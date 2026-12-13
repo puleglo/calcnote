@@ -340,7 +340,12 @@ pub(super) fn integrate(e: &Expr, x: &str) -> ResultExpr {
                     .map(|(up, e)| if up { e } else { div(n(1), e) }),
             ))
         };
-        return Ok(simplify(mul(build(constants), rec(&build(exprs))?)));
+        let dependent = build(exprs);
+        // Simplification can reintroduce a constant numerator (1 / f(x)).
+        // Repeating constant extraction then recurses on the identical expression.
+        if dependent != *e {
+            return Ok(simplify(mul(build(constants), rec(&dependent)?)));
+        }
     }
     Err(format!("no symbolic integration rule applies in {x}"))
 }
