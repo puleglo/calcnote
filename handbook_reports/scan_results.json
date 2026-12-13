@@ -3,58 +3,58 @@
   "binary": "C:\\Users\\andrei\\Documents\\Craft Anything\\mathcad-2\\calcnote-math-exp\\target\\release\\calcnote-mcp.exe",
   "overall": {
     "total_files": 261,
-    "clean_files": 121,
-    "error_files": 140,
+    "clean_files": 137,
+    "error_files": 124,
     "load_error_files": 0,
     "timeout_files": 0,
     "crash_files": 0,
-    "total_regions": 14169,
-    "total_errors": 1213
+    "total_regions": 14172,
+    "total_errors": 1109
   },
   "packs": {
     "datapack": {
       "total_files": 67,
-      "clean_files": 19,
-      "error_files": 48,
+      "clean_files": 20,
+      "error_files": 47,
       "load_error_files": 0,
       "timeout_files": 0,
       "crash_files": 0,
-      "total_regions": 4628,
-      "total_errors": 663,
-      "total_calc_ms": 3749.98
+      "total_regions": 4631,
+      "total_errors": 660,
+      "total_calc_ms": 2003.55
     },
     "improc": {
       "total_files": 99,
-      "clean_files": 62,
-      "error_files": 37,
+      "clean_files": 70,
+      "error_files": 29,
       "load_error_files": 0,
       "timeout_files": 0,
       "crash_files": 0,
       "total_regions": 4303,
-      "total_errors": 173,
-      "total_calc_ms": 29125.52
+      "total_errors": 126,
+      "total_calc_ms": 14407.09
     },
     "signal": {
       "total_files": 48,
-      "clean_files": 17,
-      "error_files": 31,
+      "clean_files": 20,
+      "error_files": 28,
       "load_error_files": 0,
       "timeout_files": 0,
       "crash_files": 0,
       "total_regions": 2672,
-      "total_errors": 128,
-      "total_calc_ms": 2493.94
+      "total_errors": 118,
+      "total_calc_ms": 1171.37
     },
     "wavelets": {
       "total_files": 47,
-      "clean_files": 23,
-      "error_files": 24,
+      "clean_files": 27,
+      "error_files": 20,
       "load_error_files": 0,
       "timeout_files": 0,
       "crash_files": 0,
       "total_regions": 2566,
-      "total_errors": 249,
-      "total_calc_ms": 15700.74
+      "total_errors": 205,
+      "total_calc_ms": 20014.25
     }
   },
   "top_errors": [
@@ -65,7 +65,7 @@
     },
     {
       "error": "basis is not defined",
-      "regions": 24,
+      "regions": 22,
       "files": 2
     },
     {
@@ -79,19 +79,14 @@
       "files": 5
     },
     {
-      "error": "b is not defined",
-      "regions": 17,
-      "files": 7
-    },
-    {
       "error": "vx is not defined",
       "regions": 16,
       "files": 3
     },
     {
-      "error": "entropy is a function; call it like entropy(x)",
-      "regions": 15,
-      "files": 7
+      "error": "b is not defined",
+      "regions": 16,
+      "files": 6
     },
     {
       "error": "expected a number, got a matrix",
@@ -102,11 +97,6 @@
       "error": "Nout is not defined",
       "regions": 13,
       "files": 1
-    },
-    {
-      "error": "expected integer in 0..=0",
-      "regions": 12,
-      "files": 4
     },
     {
       "error": "x is not defined",
@@ -134,14 +124,24 @@
       "files": 2
     },
     {
-      "error": "f is a function; call it like f(x)",
+      "error": "expected integer in 0..=0",
       "regions": 11,
-      "files": 7
+      "files": 3
+    },
+    {
+      "error": "nonfinite basis cost",
+      "regions": 10,
+      "files": 3
     },
     {
       "error": "i is not defined",
       "regions": 9,
       "files": 6
+    },
+    {
+      "error": "only vectors and matrices can be indexed",
+      "regions": 9,
+      "files": 7
     },
     {
       "error": "DATA.bef_1200 is not defined",
@@ -152,11 +152,6 @@
       "error": "DATA.aft_1200 is not defined",
       "regions": 9,
       "files": 1
-    },
-    {
-      "error": "fea is not defined",
-      "regions": 9,
-      "files": 2
     },
     {
       "error": "sim is not defined",
@@ -174,11 +169,6 @@
       "files": 4
     },
     {
-      "error": "only vectors and matrices can be indexed",
-      "regions": 8,
-      "files": 6
-    },
-    {
       "error": "c_fit is not defined",
       "regions": 8,
       "files": 1
@@ -189,17 +179,22 @@
       "files": 1
     },
     {
-      "error": "phase requires real numeric arguments",
-      "regions": 8,
-      "files": 3
-    },
-    {
       "error": "MeasuredXYZ is not defined",
       "regions": 7,
       "files": 1
     },
     {
       "error": "index is not defined",
+      "regions": 7,
+      "files": 3
+    },
+    {
+      "error": "expected a nonempty finite real image without units",
+      "regions": 7,
+      "files": 5
+    },
+    {
+      "error": "phasecor is not a known function",
       "regions": 7,
       "files": 3
     },
@@ -224,34 +219,19 @@
       "files": 2
     },
     {
+      "error": "f is a function; call it like f(x)",
+      "regions": 6,
+      "files": 4
+    },
+    {
       "error": "Spline is not defined",
       "regions": 6,
       "files": 2
     },
     {
-      "error": "unexpected character '.'",
-      "regions": 6,
-      "files": 5
-    },
-    {
-      "error": "expected a nonempty finite real image without units",
-      "regions": 6,
-      "files": 5
-    },
-    {
-      "error": "shape_features is not a known function",
+      "error": "index 1 is outside the matrix or vector",
       "regions": 6,
       "files": 4
-    },
-    {
-      "error": "Q is not defined",
-      "regions": 6,
-      "files": 3
-    },
-    {
-      "error": "extract_basis is not a known function",
-      "regions": 6,
-      "files": 3
     },
     {
       "error": "Tc is not defined",
@@ -324,17 +304,12 @@
       "files": 1
     },
     {
-      "error": "palette must have three columns",
-      "regions": 5,
-      "files": 3
-    },
-    {
       "error": "column assignment requires a matrix variable",
       "regions": 5,
       "files": 3
     },
     {
-      "error": "y_r is not defined",
+      "error": "Q is not defined",
       "regions": 5,
       "files": 2
     },
@@ -357,27 +332,42 @@
       "error": "P1 is not defined",
       "regions": 4,
       "files": 2
+    },
+    {
+      "error": "path is not defined",
+      "regions": 4,
+      "files": 1
+    },
+    {
+      "error": "zeros is not defined",
+      "regions": 4,
+      "files": 1
+    },
+    {
+      "error": "NaNspots is not defined",
+      "regions": 4,
+      "files": 1
+    },
+    {
+      "error": "Sc is not defined",
+      "regions": 4,
+      "files": 1
+    },
+    {
+      "error": "PRESS_result is not defined",
+      "regions": 4,
+      "files": 1
     }
   ],
   "top_missing_functions": [
     {
-      "name": "shape_features",
-      "regions": 6,
-      "files": 4,
-      "example": {
-        "file": "improc/Machine.xmcd",
-        "text": "fea := shape_features(clabbg)",
-        "error": "shape_features is not a known function"
-      }
-    },
-    {
-      "name": "extract_basis",
-      "regions": 6,
+      "name": "phasecor",
+      "regions": 7,
       "files": 3,
       "example": {
-        "file": "wavelets/best.xmcd",
-        "text": "w_lb := extract_basis(w, b_level)",
-        "error": "extract_basis is not a known function"
+        "file": "signal/Filters.xmcd",
+        "text": "P1 := phasecor(phase(r1))",
+        "error": "phasecor is not a known function"
       }
     },
     {
@@ -391,16 +381,6 @@
       }
     },
     {
-      "name": "basis_display2d",
-      "regions": 4,
-      "files": 2,
-      "example": {
-        "file": "wavelets/best.xmcd",
-        "text": "Q := basis_display2d(b_dwt)",
-        "error": "basis_display2d is not a known function"
-      }
-    },
-    {
       "name": "tfPlotFromWPT",
       "regions": 4,
       "files": 2,
@@ -408,16 +388,6 @@
         "file": "wavelets/Compress.xmcd",
         "text": "QQ_dwt := tfPlotFromWPT(w, wavebs(J, 1), 1, 1)",
         "error": "tfPlotFromWPT is not a known function"
-      }
-    },
-    {
-      "name": "dwti",
-      "regions": 3,
-      "files": 2,
-      "example": {
-        "file": "wavelets/Dwt.xmcd",
-        "text": "w := dwti(v, 4, symmlet(12))",
-        "error": "dwti is not a known function"
       }
     },
     {
@@ -441,13 +411,13 @@
       }
     },
     {
-      "name": "wave2d",
+      "name": "makeri",
       "regions": 2,
-      "files": 2,
+      "files": 1,
       "example": {
-        "file": "improc/Wavedemo.xmcd",
-        "text": "Q := wave2d(N, 7)",
-        "error": "wave2d is not a known function"
+        "file": "signal/Funcs.xmcd",
+        "text": "makeri(Mag, θ) =",
+        "error": "makeri is not a known function"
       }
     },
     {
@@ -468,26 +438,6 @@
         "file": "signal/Wavelets.xmcd",
         "text": "C := idwavelet(quantize(TP, 16))",
         "error": "idwavelet is not a known function"
-      }
-    },
-    {
-      "name": "waveshrink",
-      "regions": 2,
-      "files": 1,
-      "example": {
-        "file": "wavelets/Denoise.xmcd",
-        "text": "nmr' := waveshrink(nmr, daublet(4))",
-        "error": "waveshrink is not a known function"
-      }
-    },
-    {
-      "name": "kendltau",
-      "regions": 1,
-      "files": 1,
-      "example": {
-        "file": "datapack/association.xmcd",
-        "text": "kendltau(Meds, Resp) =",
-        "error": "kendltau is not a known function"
       }
     },
     {
@@ -538,26 +488,6 @@
         "file": "datapack/Jupiter.xmcd",
         "text": "r_1 := EC2EQ(r_1)",
         "error": "EC2EQ is not a known function"
-      }
-    },
-    {
-      "name": "sinfit",
-      "regions": 1,
-      "files": 1,
-      "example": {
-        "file": "datapack/nonlin_common.xmcd",
-        "text": "β := sinfit(vx, vy, Guess)",
-        "error": "sinfit is not a known function"
-      }
-    },
-    {
-      "name": "logfit",
-      "regions": 1,
-      "files": 1,
-      "example": {
-        "file": "datapack/nonlin_common.xmcd",
-        "text": "β := logfit(vx, vy, Guess)",
-        "error": "logfit is not a known function"
       }
     },
     {
@@ -701,16 +631,6 @@
       }
     },
     {
-      "name": "iwave2d",
-      "regions": 1,
-      "files": 1,
-      "example": {
-        "file": "improc/Wavelet.xmcd",
-        "text": "Rec := iwave2d(N, level)",
-        "error": "iwave2d is not a known function"
-      }
-    },
-    {
       "name": "wavescale",
       "regions": 1,
       "files": 1,
@@ -768,16 +688,6 @@
         "file": "signal/Detrend.xmcd",
         "text": "yd := detrend(Y)",
         "error": "detrend is not a known function"
-      }
-    },
-    {
-      "name": "phasecor",
-      "regions": 1,
-      "files": 1,
-      "example": {
-        "file": "signal/Hartley.xmcd",
-        "text": "augment(phasecor(φ), phs2) = π",
-        "error": "phasecor is not a known function"
       }
     },
     {
@@ -901,6 +811,16 @@
       }
     },
     {
+      "name": "tfPlotFromLCT",
+      "regions": 1,
+      "files": 1,
+      "example": {
+        "file": "wavelets/Compress.xmcd",
+        "text": "QQ_lct := tfPlotFromLCT(w, basis, 1, 1)",
+        "error": "tfPlotFromLCT is not a known function"
+      }
+    },
+    {
       "name": "wavesort",
       "regions": 1,
       "files": 1,
@@ -908,16 +828,6 @@
         "file": "wavelets/Compress.xmcd",
         "text": "W_s := wavesort(W_L)",
         "error": "wavesort is not a known function"
-      }
-    },
-    {
-      "name": "idwti",
-      "regions": 1,
-      "files": 1,
-      "example": {
-        "file": "wavelets/Dwt.xmcd",
-        "text": "x := idwti(w, 4, symmlet(12))",
-        "error": "idwti is not a known function"
       }
     },
     {
@@ -978,7 +888,7 @@
     },
     {
       "name": "basis",
-      "regions": 24
+      "regions": 22
     },
     {
       "name": "M",
@@ -989,11 +899,11 @@
       "regions": 18
     },
     {
-      "name": "b",
-      "regions": 17
+      "name": "vx",
+      "regions": 16
     },
     {
-      "name": "vx",
+      "name": "b",
       "regions": 16
     },
     {
@@ -1026,10 +936,6 @@
     },
     {
       "name": "aft_1200",
-      "regions": 9
-    },
-    {
-      "name": "fea",
       "regions": 9
     },
     {
@@ -1077,10 +983,6 @@
       "regions": 6
     },
     {
-      "name": "Q",
-      "regions": 6
-    },
-    {
       "name": "Tc",
       "regions": 6
     },
@@ -1121,7 +1023,7 @@
       "regions": 5
     },
     {
-      "name": "y_r",
+      "name": "Q",
       "regions": 5
     },
     {
@@ -1130,6 +1032,14 @@
     },
     {
       "name": "P1",
+      "regions": 4
+    },
+    {
+      "name": "path",
+      "regions": 4
+    },
+    {
+      "name": "zeros",
       "regions": 4
     }
   ]
