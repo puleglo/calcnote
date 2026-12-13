@@ -4759,7 +4759,15 @@ fn levenberg_marquardt(
 ) -> Result<(Vec<f64>, f64, f64, bool), String> {
     use nalgebra::{DVector, DMatrix, Dyn, Owned};
     use levenberg_marquardt::{LeastSquaresProblem, LevenbergMarquardt};
-    struct Problem<F> { x: DVector<f64>, f: F, m: usize }
+    let r0 = eval_res(&x)?;
+    let (cost0, max0) = residual_cost(&r0);
+    let m = r0.len();
+    struct Problem<F> {
+        x: DVector<f64>,
+        f: F,
+        m: usize,
+        best: std::cell::RefCell<(Vec<f64>, f64, f64)>,
+    }
     impl<F: Fn(&[f64]) -> Result<Vec<f64>, String>> LeastSquaresProblem<f64, Dyn, Dyn> for Problem<F> {
         type ResidualStorage = Owned<f64, Dyn>;
         type JacobianStorage = Owned<f64, Dyn, Dyn>;
@@ -4767,38 +4775,70 @@ fn levenberg_marquardt(
         fn set_params(&mut self, x: &DVector<f64>) { self.x = x.clone(); }
         fn params(&self) -> DVector<f64> { self.x.clone() }
         fn residuals(&self) -> Option<DVector<f64>> {
-            let mut r = (self.f)(self.x.as_slice()).ok()?;
-            if r.len() != self.m || !r.iter().all(|v| v.is_finite()) { return None; }
-            // MINPACK requires at least as many residuals as parameters.
-            r.resize(self.m.max(self.x.len()), 0.0);
-            Some(DVector::from_vec(r))
+            let out_len = self.m.max(self.x.len());
+            if let Ok(mut r) = (self.f)(self.x.as_slice()) {
+                if r.len() == self.m && r.iter().all(|v| v.is_finite()) {
+                    let (cost, max) = residual_cost(&r);
+                    let mut best = self.best.borrow_mut();
+                    if cost < best.1 {
+                        *best = (self.x.as_slice().to_vec(), cost, max);
+                    }
+                    // MINPACK requires at least as many residuals as parameters.
+                    r.resize(out_len, 0.0);
+                    return Some(DVector::from_vec(r));
+                }
+            }
+            // Penalize out-of-domain or non-finite trial steps instead of aborting MINPACK.
+            Some(DVector::from_element(out_len, 1e50))
         }
         fn jacobian(&self) -> Option<DMatrix<f64>> {
-            let base = self.residuals()?;
-            let mut jac = DMatrix::zeros(base.len(), self.x.len());
+            let base = (self.f)(self.x.as_slice()).ok()?;
+            if base.len() != self.m || !base.iter().all(|v| v.is_finite()) {
+                return None;
+            }
+            let mut jac = DMatrix::zeros(self.m.max(self.x.len()), self.x.len());
             for j in 0..self.x.len() {
-                let h = f64::EPSILON.cbrt() * self.x[j].abs().max(1.0);
-                let mut p = self.x.clone(); let mut m = self.x.clone();
-                p[j] += h; m[j] -= h;
-                let rp = (self.f)(p.as_slice()); let rm = (self.f)(m.as_slice());
+                let h = 1e-7 * self.x[j].abs().max(1.0);
+                let mut p = self.x.clone();
+                let mut mv = self.x.clone();
+                p[j] += h;
+                mv[j] -= h;
+                let rp = (self.f)(p.as_slice());
+                let rm = (self.f)(mv.as_slice());
                 for i in 0..self.m {
-                    jac[(i,j)] = match (&rp,&rm) {
-                        (Ok(p),Ok(m)) if p.len()==self.m && m.len()==self.m => (p[i]-m[i])/(2.0*h),
-                        (Ok(p),_) if p.len()==self.m => (p[i]-base[i])/h,
-                        (_,Ok(m)) if m.len()==self.m => (base[i]-m[i])/h,
-                        _ => return None,
+                    let d = match (&rp, &rm) {
+                        (Ok(p), Ok(m)) if p.len() == self.m && m.len() == self.m => (p[i] - m[i]) / (2.0 * h),
+                        (Ok(p), _) if p.len() == self.m => (p[i] - base[i]) / h,
+                        (_, Ok(m)) if m.len() == self.m => (base[i] - m[i]) / h,
+                        _ => 0.0,
                     };
+                    jac[(i, j)] = if d.is_finite() { d } else { 0.0 };
                 }
             }
             Some(jac)
         }
     }
-    let m = eval_res(&x)?.len();
-    let problem = Problem { x: DVector::from_vec(x), f: &eval_res, m };
+    let problem = Problem {
+        x: DVector::from_vec(x.clone()),
+        f: &eval_res,
+        m,
+        best: std::cell::RefCell::new((x, cost0, max0)),
+    };
     let (result, report) = LevenbergMarquardt::new().with_tol(1e-12).with_patience(max_iters.max(1)).minimize(problem);
-    let x = result.x.as_slice().to_vec();
-    let (cost,max) = residual_cost(&eval_res(&x)?);
-    Ok((x,cost,max,report.termination.was_successful()))
+    let (mut best_x, mut best_cost, mut best_max) = result.best.into_inner();
+    let mut final_valid = false;
+    if let Ok(r) = eval_res(result.x.as_slice()) {
+        if r.len() == m && r.iter().all(|v| v.is_finite()) {
+            final_valid = true;
+            let (c, mr) = residual_cost(&r);
+            if c <= best_cost {
+                best_x = result.x.as_slice().to_vec();
+                best_cost = c;
+                best_max = mr;
+            }
+        }
+    }
+    Ok((best_x, best_cost, best_max, report.termination.was_successful() && final_valid))
 }
 
 fn nelder_mead(
@@ -5920,6 +5960,45 @@ mod tests {
         }
         let fit=run(&["vx := [1;2;3;4;5]", "expfit(vx, 2*exp(0.6*vx)+1)"]).to_vec();
         for (a,e) in fit.iter().zip([2.0,0.6,1.0]) { assert!((a-e).abs()<1e-8); }
+    }
+
+    #[test]
+    fn minerr_piecewise_out_of_domain() {
+        use crate::model::{Sheet, Kind, calculate};
+        // Case 1: target 10000 is above max value on bounded domain (0, 0.092]; Minerr should
+        // converge to the domain boundary without propagating "program produced no value".
+        let mut s = Sheet::default();
+        for (i, e) in [
+            "M_c(x) := prog(if(x > 0, if(x <= 0.092, 505 * x)))",
+            "x := 0.05",
+            "Given",
+            "M_c(x) == 10000",
+        ].iter().enumerate() {
+            s.add(Kind::Math, 0.0, i as f32 * 30.0, *e);
+        }
+        let id = s.add(Kind::Math, 0.0, 150.0, "x_max := Minerr(x) =");
+        let c = calculate(&s);
+        let r = &c.results[&id];
+        assert!(r.error.is_none(), "{:?}", r.error);
+        let x_max = r.shown.as_ref().unwrap().value.scalar().unwrap();
+        assert!((x_max - 0.092).abs() < 1e-3, "expected ~0.092, got {x_max}");
+
+        // Case 2: reachable target inside domain when initial step might overshoot.
+        let mut s2 = Sheet::default();
+        for (i, e) in [
+            "M_c(x) := prog(if(x > 0, if(x <= 0.092, 505 * x)))",
+            "x := 0.01",
+            "Given",
+            "M_c(x) == 40.4",
+        ].iter().enumerate() {
+            s2.add(Kind::Math, 0.0, i as f32 * 30.0, *e);
+        }
+        let id2 = s2.add(Kind::Math, 0.0, 150.0, "Minerr(x) =");
+        let c2 = calculate(&s2);
+        let r2 = &c2.results[&id2];
+        assert!(r2.error.is_none(), "{:?}", r2.error);
+        let x_sol = r2.shown.as_ref().unwrap().value.scalar().unwrap();
+        assert!((x_sol - 0.08).abs() < 1e-6, "expected 0.08, got {x_sol}");
     }
 
     #[test]
