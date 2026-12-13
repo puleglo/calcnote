@@ -288,6 +288,7 @@ mod signal;
 mod ode;
 mod special_fn;
 mod stats;
+mod datapack;
 mod strings;
 
 use self::complex::Complex;
@@ -3120,6 +3121,7 @@ fn call(name: &str, args: &[Expr], env: &Env) -> Result<Value, String> {
         .or_else(|| signal::call(name, &vals))
         .or_else(|| special_fn::call(name, &vals))
         .or_else(|| stats::call(name, &vals))
+        .or_else(|| datapack::call(name, &vals, env.origin() as f64))
         .or_else(|| finance::call(name, &vals))
         .or_else(|| wavelets::call(name, &vals))
         .or_else(|| doe::call(name, &vals)) {
@@ -3976,6 +3978,8 @@ fn call(name: &str, args: &[Expr], env: &Env) -> Result<Value, String> {
             }
             let dims = vals[2].dims();
             match model {
+                [23.0, degree, rest @ ..] => datapack::spline_interp(rest, *degree as usize, &vals[3], dims),
+                [24.0, fitted @ ..] if fitted.len() == x.len() => map(&vals[3], dims, |q| linterp_impl(x, fitted, q)),
                 [4.0, center, scale, coefficients @ ..] if !coefficients.is_empty() && *scale > 0.0 => {
                     map(&vals[3], dims, |query| {
                         let x = (query - center) / scale;

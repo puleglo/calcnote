@@ -28,6 +28,36 @@ macro_rules! catalog {
 }
 
 catalog! {
+    "Data Analysis" => {
+        "predict", "v, m, n", "v, m, n", "Burg linear prediction of n future samples using order m.", "predict(v, m, n)";
+        "rationalint", "vx, vy, x", "vx, vy, x", "Balanced rational interpolation; returns [value; error estimate].", "rationalint(vx, vy, x)";
+        "Thielecoeff", "vx, vy", "vx, vy", "Reciprocal difference coefficients for a Thiele continued fraction.", "Thielecoeff(vx, vy)";
+        "Rank", "v", "v", "One-based average ranks, with averaged ties.", "Rank(v)";
+        "order", "v", "v", "Stable sorted indices using ORIGIN.", "order(v)";
+        "stderr", "vx, vy", "vx, vy", "Residual standard error of a least squares straight line.", "stderr(vx, vy)";
+        "percentile", "v, p", "v, p", "Linearly interpolated quantile with probability p in [0,1].", "percentile(v, p)";
+        "polyint", "vx, vy, x", "vx, vy, x", "Neville polynomial interpolation; returns [value; error estimate].", "polyint(vx, vy, x)";
+        "polyiter", "vx, vy, x, N, e", "vx, vy, x, N, e", "Iterated interpolation; returns [converged; degree; value].", "polyiter(vx, vy, x, N, e)";
+        "polycoeff", "vx, vy", "vx, vy", "Interpolating polynomial coefficients in ascending powers.", "polycoeff(vx, vy)";
+        "bspline", "vx, vy, u, d", "vx, vy, u, d", "Least squares B-spline model for interp with supplied knots.", "bspline(vx, vy, u, d)";
+        "Spline2", "vx, vy, d", "vx, vy, d", "B-spline model for interp with automatically spaced knots.", "Spline2(vx, vy, d)";
+        "trim", "v, indices", "v, indices", "Remove entries at the supplied ORIGIN-based indices.", "trim(v, indices)";
+        "Scale", "M, min, max", "M, min, max", "Rescale a real matrix to the requested range.", "Scale(M, min, max)";
+        "VSmooth", "v, w", "v, w", "Centered moving averages with scalar or per-sample window widths.", "VSmooth(v, w)";
+        "Spear", "vx, vy", "vx, vy", "Rank correlation statistics: D, z, p(D), rho, p(rho).", "Spear(vx, vy)";
+        "kendltau2", "T", "T", "Contingency table Kendall tau, normal statistic and probability.", "kendltau2(T)";
+        "contingtbl", "T", "T", "Chi-square, degrees of freedom, probability, Cramer V and contingency coefficient.", "contingtbl(T)";
+        "localmin", "vx, vy, g", "vx, vy, g", "Strict local minima as rows [x, y], with g neighbors on each side.", "localmin(vx, vy, g)";
+        "localmax", "vx, vy, g", "vx, vy, g", "Strict local maxima as rows [x, y], with g neighbors on each side.", "localmax(vx, vy, g)";
+        "medfit", "vx, vy", "vx, vy", "Median-median line intercept and slope.", "medfit(vx, vy)";
+        "loess", "vx, vy, span", "vx, vy, span", "Tricube local linear smoothing model for interp.", "loess(vx, vy, span)";
+        "supsmooth", "vx, vy", "vx, vy", "Local linear smoothing with cross-validated span selection.", "supsmooth(vx, vy)";
+        "Grubbs", "v, alpha", "v, alpha", "Outlier candidate rows [index, statistic, excess over critical value].", "Grubbs(v, alpha)";
+        "Bicubic2D", "vx, vy, Z, x, y", "vx, vy, Z, x, y", "Tensor cubic interpolation on a rectangular grid.", "Bicubic2D(vx, vy, Z, x, y)";
+        "rationalfit", "vx, vy, conf, m, n", "vx, vy, conf, m, n", "Rational least squares coefficients with lower and upper confidence limits.", "rationalfit(vx, vy, conf, m, n)";
+        "rationalfitnp", "vx, vy, conf, m, n", "vx, vy, conf, m, n", "Rational fit with a denominator pole check over the data range.", "rationalfitnp(vx, vy, conf, m, n)";
+    }
+
     "Signal Processing" => {
         "hanning", "n", "n", "Hanning window.", "hanning(n)";
         "hamming", "n", "n", "Hamming window.", "hamming(n)";
