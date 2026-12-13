@@ -123,6 +123,7 @@ class McpClient:
 
 
 FUNC_PATTERNS = [
+    re.compile(r"([A-Za-z_][A-Za-z0-9_']*)\s+is not a known function", re.I),
     re.compile(r"unknown function[:\s]+([A-Za-z_][A-Za-z0-9_']*)", re.I),
     re.compile(r"undefined function[:\s]+([A-Za-z_][A-Za-z0-9_']*)", re.I),
     re.compile(r"([A-Za-z_][A-Za-z0-9_']*)\s+is not defined", re.I),
