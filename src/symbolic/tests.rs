@@ -131,7 +131,7 @@ fn substitutions_and_numeric_approximations() {
         format_expr(&evaluate("x + y -> explicit; simplify", &env).unwrap()),
         "9"
     );
-    assert!(evaluate("x -> float, 16", &env).is_err());
+    assert_eq!(format_expr(&evaluate("x -> float, 16", &env).unwrap()), "4");
 }
 
 #[test]
@@ -321,5 +321,80 @@ fn symbolic_sheet_and_xmcd_round_trip() {
                 .unwrap()
         ),
         "2"
+    );
+}
+
+#[test]
+fn stage4a_precision_and_series() {
+    check(
+        "1/7 -> float, 40",
+        "0.1428571428571428571428571428571428571429",
+    );
+    check(
+        "sqrt(2) -> float, 40",
+        "1.414213562373095048801688724209698078570",
+    );
+    check(
+        "\u{03c0} -> float, 40",
+        "3.141592653589793238462643383279502884197",
+    );
+    check(
+        "pi -> float, 40",
+        "3.141592653589793238462643383279502884197",
+    );
+    assert_eq!(result("1/7 -> float, 250").len(), 252);
+    let s = result("exp(x) -> series, x, 22");
+    assert!(s.contains("51090942171709440000"), "{s}");
+}
+#[test]
+fn stage4a_ztrans() {
+    assert_eq!(
+        evaluate("a^n -> ztrans, n, z", &Env::standard()).unwrap(),
+        simplify(div(var("z"), sub(var("z"), var("a"))))
+    );
+    check("z/(z-a) -> invztrans, z, n", "a^n");
+    check("delta(n) -> ztrans, n", "1");
+    equivalent(
+        "n*a^n -> ztrans, n, z",
+        "a*z/(z-a)^2",
+        &[("a", 2.0), ("z", 4.0)],
+    );
+    equivalent(
+        "z/(z-a)^2 -> invztrans, z, n",
+        "n*a^(n-1)",
+        &[("a", 2.0), ("n", 4.0)],
+    );
+    assert!(result("1/(z-a) -> invztrans, z, n").contains("delta"));
+    equivalent(
+        "sin(w*n) -> ztrans, n, z",
+        "z*sin(w)/(z^2-2*z*cos(w)+1)",
+        &[("w", 0.3), ("z", 4.0)],
+    );
+    check("n -> ztrans, n", "z/(z - 1)^2");
+}
+#[test]
+fn stage4a_symbolic_matrix() {
+    let a = Expr::Matrix(vec![
+        vec![var("a"), n(1), n(0), n(0)],
+        vec![n(0), var("b"), n(1), n(0)],
+        vec![n(0), n(0), var("c"), n(1)],
+        vec![n(0), n(0), n(0), var("d")],
+    ]);
+    let Expr::Matrix(rows) = &a else {
+        unreachable!()
+    };
+    assert_eq!(
+        simplify(algebra::determinant(rows)),
+        simplify(product([var("a"), var("b"), var("c"), var("d")]))
+    );
+    let inverse = algebra::matrix_power(&a, &n(-1)).unwrap();
+    let identity = algebra::matrix_binary('*', &a, &inverse).unwrap();
+    assert_eq!(
+        identity,
+        Expr::Matrix(
+            (0..4)
+                .map(|i| (0..4).map(|j| n(i64::from(i == j))).collect())
+                .collect()
+        )
     );
 }

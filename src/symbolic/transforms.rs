@@ -10,6 +10,8 @@ pub(super) fn apply(name: &str, e: Expr, x: &str, y: &str) -> ResultExpr {
     let mut result = vec![];
     for (sign, e) in list {
         let values = match name {
+            "ztrans" => ztransform(&e, x, y, false),
+            "invztrans" => ztransform(&e, x, y, true),
             "laplace" => laplace(&e, x, y),
             "invlaplace" => invlaplace(&e, x, y, true),
             "fourier" => fourier(&e, x, y, false),
@@ -22,7 +24,7 @@ pub(super) fn apply(name: &str, e: Expr, x: &str, y: &str) -> ResultExpr {
 }
 
 fn factorial(k: i64) -> Expr {
-    n((1..=k).product())
+    big_integer((1..=k).fold(dashu::integer::IBig::from(1), |a, b| a * b))
 }
 
 fn exponent(e: &Expr) -> Option<&Expr> {
@@ -363,4 +365,143 @@ fn fourier(e: &Expr, x: &str, y: &str, inverse: bool) -> ResultExpr {
         return Ok(mul(build(c), fourier(&build(b), x, y, inverse)?));
     }
     Err("no Fourier table entry for this expression".into())
+}
+
+// Unilateral Z transform (sequences start at n=0).
+fn ztransform(e: &Expr, x: &str, y: &str, inverse: bool) -> ResultExpr {
+    let out = var(y);
+    if let Expr::Bin(op @ ('+' | '-'), a, b) = e {
+        return Ok(bin(
+            *op,
+            ztransform(a, x, y, inverse)?,
+            ztransform(b, x, y, inverse)?,
+        ));
+    }
+    if let Expr::Neg(a) = e {
+        return Ok(negative(ztransform(a, x, y, inverse)?));
+    }
+    let mut f = vec![];
+    factors(e.clone(), true, &mut f);
+    if f.len() > 1 && f.iter().any(|(_, a)| !depends(a, x)) {
+        let (c, b): (Vec<_>, Vec<_>) = f.into_iter().partition(|(_, a)| !depends(a, x));
+        let build = |v: Vec<(bool, Expr)>| {
+            simplify(product(
+                v.into_iter()
+                    .map(|(up, a)| if up { a } else { div(n(1), a) }),
+            ))
+        };
+        let scalar = build(c);
+        if !one(&scalar) {
+            return Ok(mul(scalar, ztransform(&build(b), x, y, inverse)?));
+        }
+    }
+    if inverse && !depends(e, x) {
+        return Ok(mul(e.clone(), call("delta", out)));
+    }
+    if inverse {
+        if one(e) {
+            return Ok(call("delta", out));
+        }
+        let (top, bottom) = fraction(e.clone());
+        let (base, k) = if let Expr::Pow(a, b) = &bottom {
+            (a.as_ref().clone(), integer(b).unwrap_or(0))
+        } else {
+            (bottom.clone(), 1)
+        };
+        if let Some((m, c)) = affine(&base, x)
+            && one(&m)
+            && (1..=2).contains(&k)
+        {
+            let a = simplify(negative(c));
+            if zero(&a) && !depends(&top, x) {
+                return Ok(mul(top, call("delta", sub(out, n(k)))));
+            }
+            if !depends(&top, x) && k == 2 {
+                return Ok(mul(
+                    top,
+                    mul(
+                        pow(a, sub(out.clone(), n(2))),
+                        sum(sub(out.clone(), n(1)), call("delta", out)),
+                    ),
+                ));
+            }
+            if top == var(x) {
+                return Ok(if k == 1 {
+                    pow(a, out)
+                } else {
+                    mul(out.clone(), pow(a, sub(out, n(1))))
+                });
+            }
+            if !depends(&top, x) && k == 1 {
+                return Ok(mul(
+                    top,
+                    sub(
+                        pow(a.clone(), sub(out.clone(), n(1))),
+                        mul(div(n(1), a), call("delta", out)),
+                    ),
+                ));
+            }
+        }
+        let parts = parfrac(e.clone(), x)?;
+        if parts != *e {
+            return ztransform(&parts, x, y, true);
+        }
+    } else {
+        if !depends(e, x) {
+            return Ok(div(mul(e.clone(), out.clone()), sub(out, n(1))));
+        }
+        if *e == var(x) {
+            return Ok(div(out.clone(), pow(sub(out, n(1)), n(2))));
+        }
+        if let Expr::Pow(a, b) = e
+            && **b == var(x)
+            && !depends(a, x)
+        {
+            return Ok(div(out.clone(), sub(out, a.as_ref().clone())));
+        }
+        if let Expr::Call(name, args) = e
+            && args.len() == 1
+        {
+            if name == "delta" && args[0] == var(x) {
+                return Ok(n(1));
+            }
+            if matches!(name.as_str(), "sin" | "cos")
+                && let Some(w) = slope(&args[0], x)
+            {
+                let c = call("cos", w.clone());
+                let den = sum(
+                    sub(
+                        pow(out.clone(), n(2)),
+                        mul(n(2), mul(out.clone(), c.clone())),
+                    ),
+                    n(1),
+                );
+                return Ok(div(
+                    if name == "sin" {
+                        mul(out, call("sin", w))
+                    } else {
+                        mul(out.clone(), sub(out, c))
+                    },
+                    den,
+                ));
+            }
+        }
+        let mut f = vec![];
+        factors(e.clone(), true, &mut f);
+        if f.len() == 2 && f.iter().all(|(up, _)| *up) {
+            for i in 0..2 {
+                if f[i].1 == var(x)
+                    && let Expr::Pow(a, b) = &f[1 - i].1
+                    && **b == var(x)
+                    && !depends(a, x)
+                {
+                    return Ok(div(
+                        mul(a.as_ref().clone(), out.clone()),
+                        pow(sub(out, a.as_ref().clone()), n(2)),
+                    ));
+                }
+            }
+        }
+    }
+    Err("no Z transform table entry for this expression".into())
 }

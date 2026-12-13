@@ -78,7 +78,7 @@ pub(super) fn series(e: Expr, x: &str, center: Expr, order: usize) -> ResultExpr
     let center = simplify(center);
     let offset = simplify(sub(var(x), center.clone()));
     let mut current = e;
-    let mut factorial = 1i64;
+    let mut factorial = dashu::integer::IBig::from(1);
     let mut terms_list = vec![];
     for k in 0..order {
         let c = simplify(replace_checked(
@@ -89,7 +89,10 @@ pub(super) fn series(e: Expr, x: &str, center: Expr, order: usize) -> ResultExpr
             return Err("series is singular at its expansion center".into());
         }
         if !zero(&c) {
-            let item = simplify(div(mul(c, pow(offset.clone(), n(k as i64))), n(factorial)));
+            let item = simplify(div(
+                mul(c, pow(offset.clone(), n(k as i64))),
+                big_integer(factorial.clone()),
+            ));
             terms(item, true, &mut terms_list);
         }
         if k + 1 < order {

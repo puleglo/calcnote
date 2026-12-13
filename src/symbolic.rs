@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, HashMap};
 
 mod algebra;
 mod calculus;
+mod precision;
 #[cfg(test)]
 mod tests;
 mod transforms;
@@ -212,7 +213,8 @@ fn validate_result(e: &Expr) -> Result<(), String> {
             }
             Expr::Pow(a, k) if integer(k) == Some(-1) && matches!(a.as_ref(), Expr::Matrix(_)) => {
                 return Err(
-                    "symbolic inversion requires a nonsingular 2 × 2 or 3 × 3 matrix".into(),
+                    "symbolic inversion requires a nonsingular square matrix of size 1 through 6"
+                        .into(),
                 );
             }
             Expr::Bin(op @ ('+' | '-' | '*'), a, b)
@@ -381,11 +383,7 @@ impl<'a> Resolver<'a> {
                     if let Value::Mat(m) = v {
                         self.remaining = self
                             .remaining
-                            .checked_sub(m.len().saturating_mul(if m.is_complex() {
-                                3
-                            } else {
-                                1
-                            }))
+                            .checked_sub(m.len().saturating_mul(if m.is_complex() { 3 } else { 1 }))
                             .ok_or("symbolic matrix exceeds the expression size limit")?;
                     }
                     let value = value_expr(v);
@@ -824,7 +822,7 @@ fn simplify(e: Expr) -> Expr {
         Expr::Pow(a, b) => algebra::matrix_power(&a, &b).unwrap_or_else(|| simplify_power(*a, *b)),
         Expr::Abs(a) => {
             if let Expr::Matrix(rows) = a.as_ref()
-                && rows.len() <= 4
+                && rows.len() <= 6
                 && rows.iter().all(|r| r.len() == rows.len())
             {
                 algebra::determinant(rows)
@@ -912,6 +910,9 @@ fn recurse_result(e: Expr, mut f: impl FnMut(Expr) -> ResultExpr) -> ResultExpr 
 }
 
 fn float(e: Expr, digits: i64) -> Expr {
+    if digits > 15 {
+        return precision::float(e, digits as usize);
+    }
     let constant = match &e {
         Expr::Num(_) | Expr::Imag(_) => true,
         Expr::Var(name) => matches!(name.as_str(), "pi" | "π" | "e"),
@@ -1007,6 +1008,8 @@ pub fn eval_symbolic(expr: &Expr, modifiers: &[SymMod], env: &Env) -> ResultExpr
                     | "series"
                     | "substitute"
                     | "laplace"
+                    | "ztrans"
+                    | "invztrans"
                     | "invlaplace"
                     | "fourier"
                     | "invfourier"
@@ -1063,7 +1066,7 @@ pub fn eval_symbolic(expr: &Expr, modifiers: &[SymMod], env: &Env) -> ResultExpr
             "float" if args.len() <= 1 => float(
                 result,
                 args.first()
-                    .map(|a| order(a, 1, 15))
+                    .map(|a| order(a, 1, 250))
                     .transpose()?
                     .unwrap_or(10),
             ),
@@ -1105,16 +1108,18 @@ pub fn eval_symbolic(expr: &Expr, modifiers: &[SymMod], env: &Env) -> ResultExpr
                     x,
                     a,
                     args.get(1)
-                        .map(|n| order(n, 1, 20))
+                        .map(|n| order(n, 1, 30))
                         .transpose()?
                         .unwrap_or(6) as usize,
                 )?
             }
-            "laplace" | "invlaplace" | "fourier" | "invfourier"
+            "laplace" | "ztrans" | "invztrans" | "invlaplace" | "fourier" | "invfourier"
                 if (1..=2).contains(&args.len()) =>
             {
                 let default = match m.keyword.as_str() {
                     "laplace" => "s",
+                    "ztrans" => "z",
+                    "invztrans" => "n",
                     "fourier" => "w",
                     _ => "t",
                 };
@@ -1281,4 +1286,16 @@ pub fn format_expr(expr: &Expr) -> String {
         }
     }
     format(expr, 0)
+}
+
+// Decimal integer leaves preserve every factorial digit without f64 rounding.
+fn big_integer(value: dashu::integer::IBig) -> Expr {
+    let text = value.to_string();
+    if let Ok(k) = text.parse::<i64>()
+        && k.unsigned_abs() <= (1u64 << 53)
+    {
+        n(k)
+    } else {
+        var(&text)
+    }
 }

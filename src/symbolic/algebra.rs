@@ -845,36 +845,37 @@ pub(super) fn matrix_binary(op: char, a: &Expr, b: &Expr) -> Option<Expr> {
     }
 }
 
-fn minor(a: &[Vec<Expr>], i: usize, j: usize) -> Vec<Vec<Expr>> {
-    a.iter()
-        .enumerate()
-        .filter(|(r, _)| *r != i)
-        .map(|(_, r)| {
-            r.iter()
-                .enumerate()
-                .filter(|(c, _)| *c != j)
-                .map(|(_, v)| v.clone())
-                .collect()
-        })
-        .collect()
-}
-
+// Fraction-free Bareiss elimination, with row pivoting.
 pub(super) fn determinant(a: &[Vec<Expr>]) -> Expr {
-    if a.len() == 1 {
-        return a[0][0].clone();
+    let mut a = a.to_vec();
+    let len = a.len();
+    let mut previous = n(1);
+    let mut sign = false;
+    for k in 0..len.saturating_sub(1) {
+        let Some(p) = (k..len).find(|&i| !zero(&a[i][k])) else {
+            return n(0);
+        };
+        if p != k {
+            a.swap(p, k);
+            sign = !sign;
+        }
+        let pivot = a[k][k].clone();
+        for i in k + 1..len {
+            for j in k + 1..len {
+                a[i][j] = simplify(div(
+                    sub(
+                        mul(pivot.clone(), a[i][j].clone()),
+                        mul(a[i][k].clone(), a[k][j].clone()),
+                    ),
+                    previous.clone(),
+                ));
+            }
+            a[i][k] = n(0);
+        }
+        previous = pivot;
     }
-    simplify_sum(assemble_sum(
-        a[0].iter()
-            .enumerate()
-            .filter(|(_, e)| !zero(e))
-            .map(|(j, e)| {
-                (
-                    j % 2 == 0,
-                    arithmetic('*', e.clone(), determinant(&minor(a, 0, j))),
-                )
-            })
-            .collect(),
-    ))
+    let d = a[len - 1][len - 1].clone();
+    if sign { simplify(negative(d)) } else { d }
 }
 
 pub(super) fn matrix_power(a: &Expr, k: &Expr) -> Option<Expr> {
@@ -888,26 +889,41 @@ pub(super) fn matrix_power(a: &Expr, k: &Expr) -> Option<Expr> {
                 .collect(),
         ));
     }
-    if integer(k) == Some(-1) && (2..=3).contains(&a.len()) && a[0].len() == a.len() {
-        let det = determinant(a);
-        if zero(&det) {
-            return None;
+    if integer(k) == Some(-1) && (1..=6).contains(&a.len()) && a[0].len() == a.len() {
+        let len = a.len();
+        let mut left = a.clone();
+        let mut right: Vec<Vec<Expr>> = (0..len)
+            .map(|i| (0..len).map(|j| n(i64::from(i == j))).collect())
+            .collect();
+        for k in 0..len {
+            let p = (k..len).find(|&i| !zero(&left[i][k]))?;
+            left.swap(k, p);
+            right.swap(k, p);
+            let pivot = left[k][k].clone();
+            for j in 0..len {
+                left[k][j] = arithmetic('/', left[k][j].clone(), pivot.clone());
+                right[k][j] = arithmetic('/', right[k][j].clone(), pivot.clone());
+            }
+            for i in 0..len {
+                if i == k {
+                    continue;
+                }
+                let c = left[i][k].clone();
+                for j in 0..len {
+                    left[i][j] = arithmetic(
+                        '-',
+                        left[i][j].clone(),
+                        arithmetic('*', c.clone(), left[k][j].clone()),
+                    );
+                    right[i][j] = arithmetic(
+                        '-',
+                        right[i][j].clone(),
+                        arithmetic('*', c.clone(), right[k][j].clone()),
+                    );
+                }
+            }
         }
-        return Some(Expr::Matrix(
-            (0..a.len())
-                .map(|i| {
-                    (0..a.len())
-                        .map(|j| {
-                            let mut c = determinant(&minor(a, j, i));
-                            if (i + j) % 2 == 1 {
-                                c = simplify(negative(c));
-                            }
-                            arithmetic('/', c, det.clone())
-                        })
-                        .collect()
-                })
-                .collect(),
-        ));
+        return Some(Expr::Matrix(right));
     }
     None
 }
