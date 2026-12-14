@@ -1,4 +1,6 @@
-﻿<div align="center">
+﻿<p align="center"><img src="assets/icons/calcnote_app.png" width="128" alt="CalcNote" /></p>
+
+<div align="center">
 
 # CalcNote
 
@@ -10,7 +12,7 @@
 [![Release](https://img.shields.io/github/v/release/puleglo/calcnote?style=flat-square&color=blue)](https://github.com/puleglo/calcnote/releases)
 [![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20FreeBSD-informational?style=flat-square)](https://github.com/puleglo/calcnote/releases)
 
-*2D WYSIWYG formula editor · Physical units · ~300 math functions · Symbolic CAS (`→`) · 2D/3D plots · Obsidian-style vaults · Mathcad/SMath/Word GOST 7.32 I/O · Built-in MCP server*
+*2D WYSIWYG formula editor · Physical units · 470+ math & extension-pack functions · Multi-threaded `faer`/`rayon` engine · E-graph Symbolic CAS (`→`) · 2D/3D plots · Obsidian-style vaults · Mathcad/SMath/Word GOST 7.32 I/O · Built-in MCP server*
 
 <br>
 
@@ -31,12 +33,12 @@ Click anywhere on a dotted canvas, type equations in natural 2D mathematical not
 ## Showcase
 
 ### Experimental Dataset Analysis & Contour Heatmaps
-Load real CSV/PRN datasets directly with `READCSV` / `READPRN`, compute descriptive statistics (`mean`, `Stdev`, `max`, `corr`), apply Gaussian kernel smoothing (`ksmooth`) and moving medians (`medsmooth`), and inspect multi-curve 2D plots alongside 2D contour/energy maps.
+Load real CSV, PRN, and Excel (`.xlsx`/`.xls`) datasets directly with `READCSV` / `READPRN` / `READEXCEL`, compute descriptive statistics (`mean`, `Stdev`, `max`, `corr`, `kendltau`), apply Gaussian kernel smoothing (`ksmooth`) and moving medians (`medsmooth`), and inspect multi-curve 2D plots alongside 2D contour/energy maps.
 
 ![CalcNote — Solar Sunspots Dataset Analysis & Contour Plot](docs/screenshots/dataset-analysis.png)
 
 ### Physical Units, Symbolic CAS (`→`), Matrices & Phase Space
-Work natively with dimensional units and automatic conversions (`437.4 kJ`, `97.2 km/hr`), run symbolic algebra and integral transforms (`expand`, `factor`, `solve`, `laplace`), compute matrix inverses and eigenvalues, and visualize dynamical systems with vector fields and 3D surfaces.
+Work natively with dimensional units and automatic conversions (`437.4 kJ`, `97.2 km/hr`), run e-graph symbolic algebra and integral transforms (`expand`, `factor`, `solve`, `laplace`, `ztrans`), compute matrix inverses, SVD, and complex eigenvalues on `faer`, and visualize dynamical systems with vector fields and 3D surfaces.
 
 ![CalcNote — Units, Symbolic Engine, Matrices, Vector Field & 3D Surface](docs/screenshots/symbolic-units-fields.png)
 
@@ -44,12 +46,21 @@ Work natively with dimensional units and automatic conversions (`437.4 kJ`, `97.
 
 ## Features
 
-### 2D Live Math Editor & Calculation Engine
-- **Natural 2D mathematical typesetting**: fractions, powers, roots, subscripts, integrals, sums, products, derivatives, matrices, Greek symbols, and structured programming blocks (`prog`, `if`/`else`, `for`, `while`, `break`, `continue`, `on error`, `return`).
+### 2D Live Math Editor & High-Performance Engine
+- **Natural 2D mathematical typesetting**: fractions, powers, roots, subscripts, integrals, sums, products, derivatives, nested/mixed & string matrices (with smart preview capping for large matrices), Greek symbols, and structured programming blocks (`prog`, `if`/`else`, `for`, `while`, `break`, `continue`, `on error`, `return`).
 - **Physical units & dimensional analysis**: SI, imperial, and derived units with automatic unit checking and on-the-fly conversion (e.g. `E_k = kJ`, `v = km/hr`).
-- **~300 built-in functions across 23 categories**: trigonometry, hyperbolic, linear algebra (`lu`, `qr`, `svd`, `eigenvals`), statistics, probability & random distributions, interpolation & curve fitting (`cspline`, `ksmooth`, `medsmooth`, `regress`), FFT & wavelets (`fft`, `cfft`), ODE solvers (`rkfixed`, `Odesolve`), Bessel & special functions, DOE, finance, complex numbers, strings, and file I/O (`READCSV`, `WRITECSV`, `READPRN`, `WRITEPRN`, `READ_IMAGE`).
-- **Solve blocks & optimization**: `Given` … `Find`, `Minerr`, `Minimize`, `Maximize`, and `Odesolve`.
-- **Built-in Symbolic Engine (`→`)**: `simplify`, `expand`, `factor`, `collect`, `coeffs`, `parfrac`, `solve`, `series`, `substitute`, `float`, `explicit`, symbolic differentiation & integration, plus integral transforms (`laplace`, `invlaplace`, `fourier`, `invfourier`, `ztrans`, `invztrans`).
+- **Multi-threaded scientific backend**:
+  - Dense linear algebra powered by **`faer`** + **`rayon`** multithreading (`lu`, `qr`, `svd`, complex `eigenvals`/`eigenvecs`, parallel Monte Carlo).
+  - High-accuracy numerical methods: **`rustfft`/`realfft`** (1D & 2D FFT), **`statrs`/`puruspe`** distributions & special functions, adaptive Gauss-Kronrod **`quadrature`** & improper integrals, **`kurbo`** ITP root finding, and **`num-dual`** automatic differentiation.
+- **Solve blocks, optimization & ODEs**: `Given` … `Find` / `Minerr` (MINPACK Levenberg-Marquardt), `Minimize` / `Maximize` (COBYLA constrained nonlinear optimization), adaptive **`Rkadapt`**, and **coupled ODE systems** in `Given` … `Odesolve`.
+- **Built-in Symbolic Engine (`→`)**: powered by **`egg`** e-graph equality saturation and **`dashu`** arbitrary-precision rationals/floats — supports `simplify`, `expand`, `factor`, `collect`, `coeffs`, `parfrac`, `solve`, `series`, `substitute`, `float`, `explicit`, N×N symbolic matrices, symbolic differentiation & integration, plus integral transforms (`laplace`, `invlaplace`, `fourier`, `invfourier`, `ztrans`, `invztrans`).
+
+### 470+ Built-in Functions & Mathcad Extension Packs
+- **Core engineering & math**: trigonometry, hyperbolic, linear algebra, statistics, probability & random distributions, interpolation & curve fitting (`cspline`, `ksmooth`, `medsmooth`, `regress`, `genfit`, `sinfit`, `logfit`), Bessel & special functions, DOE, finance, complex numbers, strings, and file I/O (`READCSV`, `WRITECSV`, `READPRN`, `WRITEPRN`, `READEXCEL`, `READ_IMAGE`).
+- **Signal Processing Extension Pack**: FIR/IIR filter design (`remez`), phase correlation (`phasecor`), time-frequency analysis (`timefreq`), convolution (`funconv`), spectral & windowing utilities.
+- **Image Processing Extension Pack**: edge & Laplace operators (`freichen`, `laplace*`), morphology & shape descriptors (`shape_features`), image quality & noise metrics (`immse`, `getnoise`), and broad image format I/O (`PNG`, `JPEG`, `BMP`, `PNM`, `GIF`, `TGA`, `TIFF`).
+- **Wavelets Extension Pack**: Daubechies/Symlet/Coiflet/Biorthogonal filter banks, `dwts`/`idwts`, `dwti`, `best_basis`, `extract_basis`, `waveshrink`, `waveterp2d`, and wavelet packet plots (`tfPlotFromWPT`).
+- **Data Analysis Extension Pack**: `kendltau`, `Nipals`, multivariate regression, nonlinear fitting, and tabular data utilities.
 
 ### Interactive 2D & 3D Plotting (7 Plot Types)
 - **2D X-Y plots**: multi-curve plotting over continuous ranges or experimental data vectors.
@@ -57,15 +68,15 @@ Work natively with dimensional units and automatic conversions (`437.4 kJ`, `97.
 - **3D Scatter & 3D Bar plots**: point clouds, parametric 3D scatter, and matrix bar charts.
 - **Polar plots**, **2D Contour / Heatmaps**, and **2D Vector Fields**.
 
-### Obsidian-Style Workspace
+### Obsidian-Style Workspace & Desktop Integration
 - **Multi-vault switcher** with persistent vault registry, folder tree, drag-and-drop file management, and full-text search across all worksheets (`Ctrl+Shift+F`).
 - **Tabs & split workspace**: view and edit multiple worksheets side by side.
 - **Command Palette (`Ctrl+P`)**, **Quick Switcher (`Ctrl+O`)**, and searchable **Function Catalog (`Ctrl+E`)**.
 - **Right sidebar**: interactive Math & Symbolic Palette, live Variables inspector, and Heading Outline.
-- **Dark & Light themes** + built-in **Word Report Preview (`Ctrl+Shift+P`)** + in-app update checker.
+- **Dark & Light themes**, built-in **Word Report Preview (`Ctrl+Shift+P`)**, **Windows Explorer `.calc` file association** with custom purple app/file icons, and automatic **in-app GitHub release update notifications**.
 
 ### Interoperability & Report Export
-- **Import**: Mathcad 15 (`.xmcd`), Mathcad Prime (`.mcdx`), and SMath Studio (`.sm`).
+- **Import**: Mathcad 15 (`.xmcd`, including **embedded OLE2/CFB component data tables**), Mathcad Prime (`.mcdx`), and SMath Studio (`.sm`).
 - **Export**:
   - **Mathcad 15 (`.xmcd`)**
   - **Microsoft Word (`.docx`)** with native OMML equations, embedded high-res plots, and **GOST 7.32** academic/engineering formatting
@@ -110,7 +121,7 @@ Binaries will be placed in `target/release/calcnote(.exe)` and `target/release/c
 
 ### CLI Options
 ```bash
-calcnote [--vault <folder>] [--screenshot <file.png>]
+calcnote [<file.calc>] [--vault <folder>] [--screenshot <file.png>]
 calcnote-mcp [--vault <folder>]
 ```
 
@@ -154,8 +165,8 @@ Add `calcnote-mcp` to your MCP-compatible client (e.g. Claude Desktop, Cursor, o
 
 ## Known Issues & Limitations
 
-- **Legacy Mathcad / SMath compatibility**: Complex `.xmcd`, `.mcdx`, and `.sm` worksheets containing OLE/embedded Excel components, scripted controls, custom DLLs, or rare layout extensions may import partially. Legacy binary `.mcd` files (Mathcad ≤ 11) are not supported.
-- **Symbolic engine scope**: The built-in Rust symbolic engine covers common algebra, differentiation/integration, Taylor series, and Laplace/Fourier/Z transforms, but is not yet a full replacement for heavy CAS backends (MuPAD / Maple / SymPy) on arbitrary transcendental equations or non-elementary integrals.
+- **Legacy Mathcad / SMath compatibility**: While `.xmcd`, `.mcdx`, `.sm`, and embedded Mathcad OLE2/CFB data tables are supported, worksheets containing scripted UI controls, external C/C++ user DLLs, or rare legacy layout extensions may still import partially. Legacy binary `.mcd` files (Mathcad ≤ 11) are not supported.
+- **Symbolic engine scope**: The built-in Rust CAS (`egg` + `dashu`) covers algebra, N×N symbolic matrices, differentiation/integration, Taylor series, and Laplace/Fourier/Z transforms, but is not yet a full replacement for heavy CAS backends (MuPAD / Maple / SymPy) on arbitrary transcendental equations or non-elementary integrals.
 - **Software-projected 3D renderer**: 3D plots use painter's-algorithm quad sorting on top of `egui` meshes rather than a hardware GPU depth buffer. Self-intersecting parametric surfaces (such as the Klein bottle) can exhibit minor quad-sorting artifacts at grazing angles, and very dense grids may reduce frame rate while orbiting.
 - **Unsigned release binaries**: Prebuilt Windows and macOS binaries are not yet code-signed, so Windows SmartScreen or macOS Gatekeeper may display a warning on first launch.
 - **Linux font fallbacks**: Cyrillic, Greek, and extended Unicode math glyphs rely on installed system fonts (e.g. `DejaVu Sans`, `Noto Sans Math`, `Liberation Serif`). Missing system fonts can result in placeholder boxes on minimal Linux installations.
